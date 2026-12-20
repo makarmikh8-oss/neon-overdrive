@@ -1,13 +1,13 @@
 {
-  "name": "NEON OVERDRIVE",
-  "short_name": "NEON OVERDRIVE",
-  "description": "Оригинальный неоновый ритм-платформер.",
-  "start_url": "./?v=6",
+  "name": "NEON OVERDRIVE X",
+  "short_name": "NEON OVERDRIVE X",
+  "description": "Five original rhythm-platformer levels with original music.",
+  "start_url": "./?v=7",
   "scope": "./",
   "display": "standalone",
   "display_override": [
-    "standalone",
-    "fullscreen"
+    "fullscreen",
+    "standalone"
   ],
   "orientation": "landscape",
   "background_color": "#070a19",

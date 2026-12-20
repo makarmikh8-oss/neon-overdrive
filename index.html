@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Neon Overdrive X">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="color-scheme" content="dark">
-  <link rel="manifest" href="manifest.webmanifest?v=7">
+  <link rel="manifest" href="manifest.webmanifest?v=8.1">
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="icon" type="image/png" href="icon-192.png">
   <title>NEON OVERDRIVE X</title>
@@ -41,9 +41,9 @@
     h1 span{background:linear-gradient(100deg,#67f6ff,#9d8aff 55%,#ff6bd2);-webkit-background-clip:text;background-clip:text;color:transparent}
     .subtitle{font-size:clamp(10px,1.8vw,13px);line-height:1.45;color:#aabedc;margin:0 auto 12px;max-width:500px}
     .section-label{font-size:9px;color:#819dc5;font-weight:900;letter-spacing:1.5px;text-align:left;margin:10px 0 6px}
-    .level-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin:8px 0}
+    .level-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin:8px 0}
     .level-card{min-width:0;border:1px solid rgba(130,168,240,.25);border-radius:12px;background:linear-gradient(150deg,#19264f,#0c1533);padding:9px 6px;color:#edf9ff;text-align:left;touch-action:manipulation;min-height:74px;transition:transform .08s,border-color .1s,box-shadow .1s}
-    .level-card.selected{border-color:#5ceeff;box-shadow:0 0 15px #12dfff35}.level-card:active{transform:scale(.985)}.level-card[data-level="1"]{background:linear-gradient(145deg,#10465b,#09213d)}.level-card[data-level="2"]{background:linear-gradient(145deg,#3b245e,#111c45)}.level-card[data-level="3"]{background:linear-gradient(145deg,#71354f,#24143b)}.level-card[data-level="4"]{background:linear-gradient(145deg,#3b205f,#111337)}
+    .level-card.selected{border-color:#5ceeff;box-shadow:0 0 15px #12dfff35}.level-card:active{transform:scale(.985)}.level-card[data-level="1"]{background:linear-gradient(145deg,#10465b,#09213d)}.level-card[data-level="2"]{background:linear-gradient(145deg,#3b245e,#111c45)}.level-card[data-level="3"]{background:linear-gradient(145deg,#71354f,#24143b)}.level-card[data-level="4"]{background:linear-gradient(145deg,#3b205f,#111337)}.level-card[data-level="5"]{background:linear-gradient(145deg,#16465c,#142044);border-color:#67f5ff55}
     .level-num{font-size:8px;font-weight:950;letter-spacing:1.3px;color:#90b3df}
     .level-name{font-weight:950;font-size:clamp(9px,1.25vw,12px);margin:5px 0 3px;white-space:normal;line-height:1.1;min-height:22px;overflow-wrap:anywhere}
     .level-detail{font-size:7px;color:#9eb3d5;letter-spacing:.3px;line-height:1.2}
@@ -83,9 +83,9 @@
   <header id="topbar"><div class="brand"><i class="brand-mark"></i><span>NEON OVERDRIVE X</span></div><div class="top-actions"><button class="iconbtn" id="pauseBtn" aria-label="Пауза" style="display:none">Ⅱ</button><button class="iconbtn" id="fullBtn" aria-label="Полноэкранный режим">⛶</button></div></header>
   <div id="hud"><div id="hudline"><span id="hudLevel">NEON DRIVE</span><span id="hudBeat">HIT THE BEAT</span><span id="hudSpeed">×1.00</span><span id="hudFps">— FPS</span><span id="hudPercent">0%</span></div><div id="progressTrack"><div id="progressFill"></div></div></div>
   <main id="screen"><section class="menu-card">
-    <div class="eyebrow" id="menuEyebrow">ORIGINAL RHYTHM PLATFORMER</div>
+    <div class="eyebrow" id="menuEyebrow">SIX ORIGINAL RHYTHM WORLDS</div>
     <h1 id="menuTitle">NEON <span>OVERDRIVE X</span></h1>
-    <p class="subtitle" id="menuSubtitle">Пять самостоятельных ритм-миров с разной структурой. Куб, корабль и волна. Удерживай касание для автопрыжков.</p>
+    <p class="subtitle" id="menuSubtitle">Шесть ритм-миров. Пятые прежние трассы сохранены; шестая добавляет платформы, выступы, ямы и приземления на разные высоты.</p>
     <div class="section-label">ВЫБЕРИ УРОВЕНЬ</div>
     <div class="level-grid" id="levelGrid">
       <button class="level-card selected" data-level="0"><div class="level-num">01 · 128 BPM</div><div class="level-name">STEREO MADNESS</div><div class="level-detail">CLASSIC CUBE</div><div class="level-best">BEST <span>0%</span></div></button>
@@ -93,6 +93,7 @@
       <button class="level-card" data-level="2"><div class="level-num">03 · 142 BPM</div><div class="level-name">CAN'T LET GO</div><div class="level-detail">SYNCOPATED</div><div class="level-best">BEST <span>0%</span></div></button>
       <button class="level-card" data-level="3"><div class="level-num">04 · 155 BPM</div><div class="level-name">JUMPER</div><div class="level-detail">BOUNCE CHAINS</div><div class="level-best">BEST <span>0%</span></div></button>
       <button class="level-card" data-level="4"><div class="level-num">05 · 172 BPM</div><div class="level-name">FINGERDASH</div><div class="level-detail">WAVE · INSANE</div><div class="level-best">BEST <span>0%</span></div></button>
+      <button class="level-card" data-level="5"><div class="level-num">06 · 160 BPM</div><div class="level-name">PLATFORM ZERO</div><div class="level-detail">PLATFORMS · GAPS · JUMPS</div><div class="level-best">BEST <span>0%</span></div></button>
     </div>
     <div class="section-label">РЕЖИМ</div>
     <div class="mode-grid" id="modeGrid">
@@ -113,6 +114,6 @@
   <audio id="music3" preload="none" loop playsinline src="jumper_x.mp3"></audio>
   <audio id="music4" preload="none" loop playsinline src="fingerdash_x.mp3"></audio>
 </div>
-<script src="game.js?v=7" defer></script>
+<script src="game.js?v=8.1" defer></script>
 </body>
 </html>

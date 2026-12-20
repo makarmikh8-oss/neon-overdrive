@@ -1,8 +1,8 @@
 {
   "name": "NEON OVERDRIVE X",
   "short_name": "NEON OVERDRIVE X",
-  "description": "Five original rhythm-platformer levels with original music.",
-  "start_url": "./?v=7",
+  "description": "Six original rhythm-platformer levels, including a new true-platforming course.",
+  "start_url": "./?v=8.1",
   "scope": "./",
   "display": "standalone",
   "display_override": [

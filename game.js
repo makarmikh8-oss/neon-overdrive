@@ -68,6 +68,13 @@
         {t:17.15,text:'HIT THE PULSE AND RIDE THE FLOW!'},
         {t:19.94,text:'NEON RISING — LET IT GLOW!'}
       ]
+    },
+    {
+      name:'PLATFORM ZERO', label:'PLATFORM ZERO', difficulty:'HARD → INSANE', genre:'NEON PLATFORM DNB',
+      bpm:160, offset:0, baseSpeed:420, length:34000, gravity:2180, jump:835, theme:'platform',
+      waveSpeed:560, portals:[], music:'platform_zero_x.mp3',
+      colors:{bg1:'#071326',bg2:'#183b61',grid:'#377b9f',accent:'#67f5ff',secondary:'#b18aff',hazard:'#ff5d9e',block:'#28658a',player:'#7affdf'},
+      zones:[{x:0,m:1},{x:7800,m:1.05},{x:15500,m:1.10},{x:24400,m:1.17},{x:30000,m:1.23}], lyrics:[]
     }
   ];
 
@@ -98,8 +105,8 @@
   let nextEndlessX = 0;
   let checkpointWorld = 0;
   let distanceBest = 0;
-  let best = [0,0,0,0,0];
-  let completed = [false,false,false,false,false];
+  let best = [0,0,0,0,0,0];
+  let completed = [false,false,false,false,false,false];
   let progress = 0;
   let hudTimer = 0;
   let toastTimer = 0;
@@ -156,6 +163,9 @@
   const hazards = [];
   const orbs = [];
   const pads = [];
+  const platforms = []; // Solid, landable platforms for PLATFORM ZERO only.
+  const floorGaps = []; // Sections without ground; player must jump across them.
+  let platformStart = 0, floorGapStart = 0;
   const particles = Array.from({length:PARTICLE_MAX}, () => ({x:0,y:0,vx:0,vy:0,age:99,life:0,size:2,color:0}));
   let particleCursor = 0;
   // Fixed-size world-space history follows the player's true route behind the camera-locked character.
@@ -175,8 +185,8 @@
       const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('neon-overdrive-v5-save');
       const data = JSON.parse(saved || 'null');
       if (!data) return;
-      if (Array.isArray(data.best)) { best = [0,0,0,0,0]; data.best.slice(0,5).forEach((v,i)=>best[i]=clamp(Number(v)||0,0,100)); }
-      if (Array.isArray(data.completed)) { completed = [false,false,false,false,false]; data.completed.slice(0,5).forEach((v,i)=>completed[i]=!!v); }
+      if (Array.isArray(data.best)) { best = [0,0,0,0,0,0]; data.best.slice(0,6).forEach((v,i)=>best[i]=clamp(Number(v)||0,0,100)); }
+      if (Array.isArray(data.completed)) { completed = [false,false,false,false,false,false]; data.completed.slice(0,6).forEach((v,i)=>completed[i]=!!v); }
       distanceBest = Math.max(0,Number(data.distanceBest)||0);
       musicOn = data.music !== false;
       sfxOn = data.sfx !== false;
@@ -237,9 +247,9 @@
       subtitle.textContent = 'Игра на паузе. Продолжай с того же места.';
       $('playBtn').textContent = 'ПРОДОЛЖИТЬ ▶';
     } else {
-      $('menuEyebrow').textContent = 'FIVE ORIGINAL RHYTHM WORLDS';
+      $('menuEyebrow').textContent = 'SIX ORIGINAL RHYTHM WORLDS';
       title.innerHTML = 'NEON <span>OVERDRIVE X</span>';
-      subtitle.textContent = 'Пять авторских трасс. Пять разных саундтреков. Куб, корабль, волна и точное управление в ритм.';
+      subtitle.textContent = 'Шесть авторских трасс. Пять прежних миров сохранены, шестой — новый платформенный уровень с выступами, ямами и настоящими приземлениями.';
       $('playBtn').textContent = 'ИГРАТЬ ▶';
     }
     const menuChoice = gameState==='menu' || gameState==='won';
@@ -287,10 +297,68 @@
     if (topH>0) addBlock(x,topH,w,CEILING);
     if (lowerH>0) addBlock(x,lowerH,w,lowerY);
   }
+  function addPlatform(x,topY,w=238,thickness=28) {
+    platforms.push({x,y:topY,w,h:thickness});
+  }
+  function addFloorGap(x,w) {
+    if(w>0)floorGaps.push({x,w});
+  }
+  function addPlatformSpike(x,n,topY,gap=5,scale=1) {
+    for(let i=0;i<n;i++)hazards.push({type:'spike',x:x+i*(38+gap),w:38,h:43*scale,side:'platform',baseY:topY});
+  }
+  function floorSolidAt(worldX) {
+    for(let i=floorGapStart;i<floorGaps.length;i++){
+      const gap=floorGaps[i];
+      if(worldX<gap.x)break;
+      if(worldX<gap.x+gap.w)return false;
+    }
+    return true;
+  }
+  function platformFlightSteps(fromTop,toTop,L) {
+    // Match the live semi-implicit Euler integrator exactly at 120 Hz.
+    let vy=-L.jump,bottom=fromTop;
+    for(let steps=1;steps<=360;steps++){
+      vy+=L.gravity*STEP;
+      bottom+=vy*STEP;
+      if(vy>=0&&bottom>=toTop-1)return steps;
+    }
+    return 360;
+  }
+  function platformTravelDistance(startAnchor,steps,L) {
+    // The Rush modifier and speed gates are included so the level remains landable in both modes.
+    const modeFactor=selectedMode==='rush'?1.18:1;
+    const zones=L.zones;let zoneIndex=0,zoneFactor=zones.length?zones[0].m:1;
+    while(zoneIndex+1<zones.length&&zones[zoneIndex+1].x<=startAnchor){zoneIndex++;zoneFactor=zones[zoneIndex].m;}
+    let pos=startAnchor;
+    for(let i=0;i<steps;i++){
+      pos+=L.baseSpeed*modeFactor*zoneFactor*STEP;
+      while(zoneIndex+1<zones.length&&pos>=zones[zoneIndex+1].x){zoneIndex++;zoneFactor=zones[zoneIndex].m;}
+    }
+    return pos-startAnchor;
+  }
+  function addPlatformRun(start,tops,widths=null) {
+    // Each landing is planned from the same 120 Hz integrator and actual speed-zone profile.
+    // The avatar's inset hitbox lands 18 world units before a platform's leading edge.
+    const L=LEVELS[5];let x=start,lastX=start,lastTop=FLOOR;
+    for(let i=0;i<tops.length;i++){
+      const top=tops[i],w=widths?widths[i%widths.length]:238;
+      addPlatform(Math.round(x),top,w,26+(i%3)*6);lastX=x;lastTop=top;
+      if(i<tops.length-1){
+        const steps=platformFlightSteps(top,tops[i+1],L);
+        x+=platformTravelDistance(x-18,steps,L);
+      }
+    }
+    const finalSteps=platformFlightSteps(lastTop,FLOOR,L);
+    const finalDistance=platformTravelDistance(lastX-18,finalSteps,L);
+    const gapStart=start-135;
+    // At landing the player's center is 19 px ahead of its anchor; keep a 14 px safety margin.
+    const gapEnd=lastX-18+finalDistance+5;
+    addFloorGap(gapStart,Math.max(0,gapEnd-gapStart));
+  }
 
   function buildLevel(index) {
-    hazards.length=0; orbs.length=0; pads.length=0;
-    hazardStart=0; orbStart=0; padStart=0;
+    hazards.length=0; orbs.length=0; pads.length=0; platforms.length=0; floorGaps.length=0;
+    hazardStart=0; orbStart=0; padStart=0; platformStart=0; floorGapStart=0;
     const L=LEVELS[index];
     // LEVEL 01 — classic readable cube patterns, stair-step sequences and a clean finish.
     if(index===0){
@@ -354,7 +422,7 @@
       addOrb(30100,420); addSpike(30400,3); addPad(31250); addSpike(31600,3);
     }
     // LEVEL 05 — FingerDash: cube warm-up, long wave corridor, then a high-pressure cube finale.
-    else {
+    else if(index===4) {
       addSpike(900); addSpike(1530,2); addBlock(2290,68); addSpike(2840,3); addOrb(3800,425);
       addSpike(4080,3); addPad(4930); addSpike(5270,3);
       const gaps=[
@@ -369,7 +437,36 @@
       addSpike(28600,3); addBlock(29350,82); addSpike(29950,3); addOrb(30750,425);
       addSpike(31050,3); addSaw(31800,530,29); addSpike(32400,3); addBlock(33100,96); addSpike(33650,3);
     }
+    // LEVEL 06 — PLATFORM ZERO: a new pure-cube platforming course. The five original maps above are unchanged.
+    else {
+      addSpike(850); addSpike(1490,2); addBlock(2180,58); addSpike(2550,2);
+      addPlatformRun(3070,[500,470,445,465,490,455,480,500],[242,236,230,246]);
+      addPlatformRun(8550,[490,460,438,458,482,452,478,498],[238,230,226,242]);
+      addPlatformRun(14750,[500,468,442,462,486,454,480],[244,232,226,240]);
+      addPlatformRun(20750,[492,460,438,462,486,452,478,500],[240,232,225,242]);
+      addPlatformRun(27300,[498,465,440,460,485,455,482],[244,232,226,242]);
+
+      // Hazards are anchored to platform indices, not absolute X positions. This keeps
+      // their placement correct in CLASSIC and RUSH even when speed gates alter jump range.
+      const p=platforms;
+      addPlatformSpike(p[1].x+151,1,p[1].y); addPlatformSpike(p[3].x+122,2,p[3].y);
+      addSaw(p[2].x+191,380,25,18); addSaw(p[6].x+316,405,26,22);
+      addPlatformSpike(p[10].x+137,2,p[10].y); addSaw(p[12].x+192,365,25,23);
+      addPlatformSpike(p[15].x+148,1,p[15].y); addSaw(p[19].x-31,375,27,19);
+      addPlatformSpike(p[20].x+123,1,p[20].y); addPlatformSpike(p[27].x+129,1,p[27].y);
+      addSaw(p[29].x+132,370,26,24); addPlatformSpike(p[36].x+131,1,p[36].y);
+
+      // Grounded sections between platform runs contain their own stepped jumps and ceiling hazards.
+      addSpike(6420,2); addBlock(6920,72); addSpike(7510,3);
+      addSpike(12010,2); addBlock(12480,82); addSpike(13120,3);
+      addSpike(17950,3); addSpike(17600,2,5,'ceiling',.9); addBlock(18400,76);
+      addSpike(24380,3); addSpike(24900,2); addBlock(25600,88); addSpike(26230,3);
+      addOrb(19600,425); addOrb(19820,350); addPad(20130);
+      addOrb(29280,420); addOrb(29500,345); addPad(30600);
+      addSpike(30900,3); addSaw(31550,530,29,25); addSpike(32200,3); addBlock(33000,94); addSpike(33600,3);
+    }
     hazards.sort((a,b)=>a.x-b.x); orbs.sort((a,b)=>a.x-b.x); pads.sort((a,b)=>a.x-b.x);
+    platforms.sort((a,b)=>a.x-b.x); floorGaps.sort((a,b)=>a.x-b.x);
     L.portals.sort((a,b)=>a.x-b.x);
     nextEndlessX=L.length+420;
   }
@@ -778,7 +875,9 @@
   function spikeSurface(h,x) {
     const ratio=clamp(Math.abs(x-(h.x+h.w*.5))/(h.w*.5),0,1);
     const rise=h.h*(1-ratio);
-    return h.side==='ceiling'?CEILING+h.h*ratio:FLOOR-rise;
+    if(h.side==='ceiling')return CEILING+h.h*ratio;
+    const surface=h.side==='platform'?(h.baseY??FLOOR):FLOOR;
+    return surface-rise;
   }
   function circleRect(cx,cy,r,rx,ry,rw,rh) {
     const nx=clamp(cx,rx,rx+rw),ny=clamp(cy,ry,ry+rh);
@@ -806,6 +905,31 @@
         if(circleRect(h.x+h.r,h.y,h.r*.72,px,py,pw,ph))return true;
       }
     }
+    // Platform sides and undersides are solid; the top is handled by the landing resolver.
+    for(let i=platformStart;i<platforms.length;i++){
+      const p=platforms[i];if(p.x>right+5)break;if(p.x+p.w<px-5)continue;
+      if(right>p.x+3&&px<p.x+p.w-3&&py+ph>p.y+4&&py<p.y+p.h-3)return true;
+    }
+    return false;
+  }
+
+  function resolveCubeSurfaces(previousBottom) {
+    const left=world+playerX+6,right=world+playerX+PLAYER-6;
+    const bottom=playerY+PLAYER;
+    const center=world+playerX+PLAYER*.5;
+    let landingY=Infinity;
+    // The main floor remains the normal surface on all five original levels.
+    if(floorSolidAt(center)&&bottom>=FLOOR&&bottom<=FLOOR+76&&previousBottom<=FLOOR+76)landingY=FLOOR;
+    // Only nearby sorted platforms are examined; the other levels have an empty platform list.
+    for(let i=platformStart;i<platforms.length;i++){
+      const p=platforms[i];if(p.x>right+4)break;if(p.x+p.w<left-4)continue;
+      const overlaps=right>p.x+2&&left<p.x+p.w-2;
+      if(overlaps&&velocityY>=0&&previousBottom<=p.y+5&&bottom>=p.y-1&&p.y<landingY)landingY=p.y;
+    }
+    if(landingY!==Infinity){
+      playerY=landingY-PLAYER;velocityY=0;grounded=true;return true;
+    }
+    grounded=false;
     return false;
   }
 
@@ -881,10 +1005,14 @@
     while(hazardStart<hazards.length && hazards[hazardStart].x+hazards[hazardStart].w<cutoff)hazardStart++;
     while(orbStart<orbs.length && orbs[orbStart].x+orbs[orbStart].r<cutoff)orbStart++;
     while(padStart<pads.length && pads[padStart].x+pads[padStart].w<cutoff)padStart++;
+    while(platformStart<platforms.length&&platforms[platformStart].x+platforms[platformStart].w<cutoff)platformStart++;
+    while(floorGapStart<floorGaps.length&&floorGaps[floorGapStart].x+floorGaps[floorGapStart].w<cutoff)floorGapStart++;
     // Compact occasionally, not every frame. This prevents Endless mode from growing without bound.
     if(hazardStart>=24){hazards.splice(0,hazardStart);hazardStart=0;}
     if(orbStart>=16){orbs.splice(0,orbStart);orbStart=0;}
     if(padStart>=16){pads.splice(0,padStart);padStart=0;}
+    if(platformStart>=12){platforms.splice(0,platformStart);platformStart=0;}
+    if(floorGapStart>=8){floorGaps.splice(0,floorGapStart);floorGapStart=0;}
   }
   function updateMovingHazards() {
     const end=world+logicalW+120;
@@ -917,13 +1045,13 @@
     updatePortals();
 
     if(playerMode==='cube'){
+      const previousBottom=playerY+PLAYER;
+      const wasGrounded=grounded;
       velocityY += L.gravity*dt;
       playerY += velocityY*dt;
-      if(playerY>=FLOOR-PLAYER){
-        playerY=FLOOR-PLAYER;velocityY=0;
-        const landed=!grounded;grounded=true;
-        if(actionHeld && landed && jumpLock<=0)jump(true);
-      }else grounded=false;
+      const landed=resolveCubeSurfaces(previousBottom)&&!wasGrounded;
+      if(actionHeld&&landed&&jumpLock<=0)jump(true);
+      if(playerY>H+55){killPlayer();return;}
       const px=world+playerX+PLAYER/2;
       for(let i=padStart;i<pads.length;i++){
         const p=pads[i];
@@ -1018,6 +1146,14 @@
     }else if(L.theme==='glitch'){
       for(let i=0;i<36;i++){const x=(i*71)%Math.ceil(logicalW),y=125+(i*47)%420,w=18+(i*17)%90;b.fillStyle=i%2?'rgba(75,240,255,.10)':'rgba(255,65,215,.12)';b.fillRect(x,y,w,3+(i%4)*2);}
       for(let i=0;i<15;i++){const x=i*105-15;b.strokeStyle='rgba(127,96,255,.27)';b.beginPath();b.moveTo(x,CEILING);b.lineTo(x+55,FLOOR);b.stroke();}
+    }else if(L.theme==='platform'){
+      for(let i=0;i<22;i++){
+        const x=i*94-18,h=70+(i*53)%185,w=56+(i*17)%34;
+        b.fillStyle='rgba(18,55,91,.82)';b.fillRect(x,FLOOR-h,w,h);
+        b.strokeStyle='rgba(103,245,255,.28)';b.lineWidth=2;b.strokeRect(x,FLOOR-h,w,h);
+        b.fillStyle='rgba(177,138,255,.22)';for(let yy=FLOOR-h+17;yy<FLOOR-12;yy+=27)b.fillRect(x+12,yy,5,10);
+      }
+      for(let i=0;i<8;i++){const x=i*186+38,y=235+(i%3)*55;b.fillStyle='rgba(60,125,170,.28)';b.fillRect(x,y,112,12);b.fillStyle='rgba(103,245,255,.44)';b.fillRect(x,y,112,3);}
     }else{
       for(let i=0;i<18;i++){
         const x=i*112-30,p=250+(i*37)%140;b.fillStyle='rgba(60,25,99,.58)';b.beginPath();b.moveTo(x,FLOOR);b.lineTo(x+58,p);b.lineTo(x+132,FLOOR);b.fill();
@@ -1063,17 +1199,50 @@
   }
   function drawFloor() {
     const C=LEVELS[selectedLevel].colors;
-    ctx.fillStyle=LEVELS[selectedLevel].theme==='underwater'?'#07354a':LEVELS[selectedLevel].theme==='crystal'?'#24153f':LEVELS[selectedLevel].theme==='sunset'?'#3b1b42':LEVELS[selectedLevel].theme==='glitch'?'#12102f':'#101b3b';
-    ctx.fillRect(0,FLOOR,logicalW,H-FLOOR);
-    ctx.fillStyle=C.accent+'29';ctx.fillRect(0,FLOOR,logicalW,3);
+    const theme=LEVELS[selectedLevel].theme;
+    const floorColor=theme==='underwater'?'#07354a':theme==='crystal'?'#24153f':theme==='sunset'?'#3b1b42':theme==='glitch'?'#12102f':theme==='platform'?'#102b47':'#101b3b';
+    ctx.fillStyle=floorColor;ctx.fillRect(0,FLOOR,logicalW,H-FLOOR);
+    // Cut clean, dark pits from the floor on PLATFORM ZERO only.
+    for(let i=floorGapStart;i<floorGaps.length;i++){
+      const gap=floorGaps[i],x=gap.x-world;if(x>logicalW+4)break;
+      const gx=Math.max(0,x),gw=Math.min(logicalW,x+gap.w)-gx;if(gw<=0)continue;
+      ctx.fillStyle='#030713';ctx.fillRect(gx,FLOOR,gw,H-FLOOR);
+      ctx.fillStyle=C.hazard+'30';ctx.fillRect(gx,FLOOR,gw,5);
+      ctx.fillStyle=C.accent;ctx.fillRect(gx,FLOOR-2,3,8);ctx.fillRect(gx+gw-3,FLOOR-2,3,8);
+      ctx.strokeStyle=C.secondary+'66';ctx.lineWidth=1;
+      for(let xx=gx+18;xx<gx+gw;xx+=34){ctx.beginPath();ctx.moveTo(xx,FLOOR+7);ctx.lineTo(xx-13,H);ctx.stroke();}
+    }
     ctx.strokeStyle=C.accent+'35';ctx.lineWidth=1;
-    const off=(world*.72)%52;for(let x=-off;x<logicalW;x+=52){ctx.beginPath();ctx.moveTo(x,FLOOR+4);ctx.lineTo(x-25,H);ctx.stroke();}
+    const off=(world*.72)%52;for(let x=-off;x<logicalW;x+=52){if(floorSolidAt(world+x)){ctx.beginPath();ctx.moveTo(x,FLOOR+4);ctx.lineTo(x-25,H);ctx.stroke();}}
     if(playerMode==='ship'){
       ctx.fillStyle='rgba(62,202,255,.08)';ctx.fillRect(0,CEILING-3,logicalW,3);
       ctx.fillStyle='rgba(22,31,68,.65)';ctx.fillRect(0,0,logicalW,CEILING-4);
       ctx.strokeStyle='rgba(70,219,255,.25)';ctx.beginPath();ctx.moveTo(0,CEILING);ctx.lineTo(logicalW,CEILING);ctx.stroke();
     }
-    ctx.fillStyle=C.accent;ctx.fillRect(0,FLOOR-2,logicalW,3);
+    // Draw the top edge only where ground exists.
+    let cursor=0;
+    for(let i=floorGapStart;i<floorGaps.length;i++){
+      const gap=floorGaps[i],x=gap.x-world;if(x>logicalW)break;
+      const gx=clamp(x,0,logicalW);
+      if(gx>cursor){ctx.fillStyle=C.accent;ctx.fillRect(cursor,FLOOR-2,gx-cursor,3);}
+      cursor=Math.max(cursor,clamp(x+gap.w,0,logicalW));
+    }
+    if(cursor<logicalW){ctx.fillStyle=C.accent;ctx.fillRect(cursor,FLOOR-2,logicalW-cursor,3);}
+  }
+  function drawPlatforms() {
+    const C=LEVELS[selectedLevel].colors;
+    for(let i=platformStart;i<platforms.length;i++){
+      const p=platforms[i],x=p.x-world;if(x>logicalW+20)break;if(x+p.w<-20)continue;
+      // Solid platform body, bright top lip, inset panels and a subtle underside highlight.
+      ctx.fillStyle=C.block;ctx.fillRect(x,p.y,p.w,p.h);
+      ctx.fillStyle=C.secondary+'55';ctx.fillRect(x+4,p.y+7,p.w-8,Math.max(4,p.h-11));
+      ctx.fillStyle=C.accent;ctx.fillRect(x,p.y,p.w,4);
+      ctx.fillStyle='#efffff';ctx.fillRect(x+8,p.y+1,Math.min(28,p.w-16),2);
+      ctx.fillStyle='rgba(4,12,34,.72)';
+      for(let xx=x+15;xx<x+p.w-12;xx+=42)ctx.fillRect(xx,p.y+12,21,5);
+      ctx.strokeStyle=C.accent+'88';ctx.lineWidth=1;ctx.strokeRect(x+.5,p.y+.5,p.w-1,p.h-1);
+      ctx.fillStyle=C.hazard+'55';ctx.fillRect(x+5,p.y+p.h-3,p.w-10,2);
+    }
   }
   function drawHazards() {
     const C=LEVELS[selectedLevel].colors;
@@ -1086,7 +1255,8 @@
         ctx.fillStyle='rgba(10,18,53,.72)';ctx.fillRect(x+7,y+12,Math.max(6,h.w-14),Math.max(6,h.h-19));
         ctx.strokeStyle='#e9eaff';ctx.lineWidth=1.5;ctx.strokeRect(x+.75,y+.75,h.w-1.5,h.h-1.5);
       }else if(h.type==='spike'){
-        const top=h.side==='ceiling'?CEILING: FLOOR-h.h,base=h.side==='ceiling'?CEILING+h.h:FLOOR;
+        const base=h.side==='ceiling'?CEILING+h.h:h.side==='platform'?(h.baseY??FLOOR):FLOOR;
+        const top=h.side==='ceiling'?CEILING:base-h.h;
         ctx.fillStyle=C.hazard;ctx.beginPath();ctx.moveTo(x,base);ctx.lineTo(x+h.w*.5,top);ctx.lineTo(x+h.w,base);ctx.closePath();ctx.fill();
         ctx.strokeStyle='#fff0fa';ctx.lineWidth=1.25;ctx.stroke();
       }else if(h.type==='saw'){
@@ -1191,7 +1361,7 @@
   function render() {
     ctx.save();
     if(shake>0&&quality!=='low')ctx.translate(Math.sin(levelTime*71)*shake,Math.cos(levelTime*67)*shake);
-    drawBackground();drawFloor();drawHazards();drawObjects();drawPlayer();drawParticles();drawFps();ctx.restore();
+    drawBackground();drawFloor();drawPlatforms();drawHazards();drawObjects();drawPlayer();drawParticles();drawFps();ctx.restore();
   }
 
   function pauseGame() {
@@ -1327,24 +1497,25 @@
 
   loadSave();setCanvasSize();updateMenu();
   if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)){
-    window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=7.1').catch(()=>{}),{once:true});
+    window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=8.1').catch(()=>{}),{once:true});
   }
 
   // Test hook is present only when explicitly requested with ?test=1.
   if(new URLSearchParams(location.search).has('test')){
     window.__NEON_TEST__={
-      get:()=>({state:gameState,mode:playerMode,world,y:playerY,progress,level:selectedLevel,jumps:jumpCount,checkpoint:checkpointWorld,hazards:hazards.length,orbs:orbs.length,pads:pads.length,hazardStart,shipGraceUntil,shipAssistUntil,playerX,portalIndex,portals:LEVELS[selectedLevel].portals.map(p=>({...p})),speed:gameSpeed*modeSpeedFactor,trailSamples:trailCount,trailWorldSpan:trailCount>1?trail[0].x-trail[trailCount-1].x:0}),
+      get:()=>({state:gameState,mode:playerMode,world,y:playerY,grounded,progress,level:selectedLevel,jumps:jumpCount,checkpoint:checkpointWorld,hazards:hazards.length,orbs:orbs.length,pads:pads.length,platforms:platforms.length,floorGaps:floorGaps.length,hazardStart,platformStart,floorGapStart,shipGraceUntil,shipAssistUntil,playerX,portalIndex,portals:LEVELS[selectedLevel].portals.map(p=>({...p})),speed:gameSpeed*modeSpeedFactor,trailSamples:trailCount,trailWorldSpan:trailCount>1?trail[0].x-trail[trailCount-1].x:0}),
       start:()=>{resetRun(false);},
       advance:(n)=>{for(let i=0;i<n;i++)update(STEP);},
       hold:(v)=>{actionHeld=!!v;},
       press:()=>inputDown(),
       release:()=>inputUp(),
       setWorld:(v)=>{world=v;},
-      setLevel:(i)=>{selectedLevel=clamp(i,0,4);buildLevel(selectedLevel);},
+      setLevel:(i)=>{selectedLevel=clamp(i,0,5);buildLevel(selectedLevel);},
       setMode:(m)=>{selectedMode=m;},
       waveAuto:(n)=>{for(let i=0;i<n&&gameState==='run'&&playerMode==='wave';i++){if(playerY>390)actionHeld=true;else if(playerY<350)actionHeld=false;update(STEP);}return {state:gameState,mode:playerMode,world,y:playerY};},
       shipAuto:(n)=>{for(let i=0;i<n&&gameState==='run'&&playerMode==='ship';i++){const predicted=playerY+velocityY*.16;if(predicted>365)actionHeld=true;else actionHeld=false;update(STEP);}return {state:gameState,mode:playerMode,world,y:playerY,vy:velocityY};},
       levels:()=>LEVELS.map(x=>({name:x.name,length:x.length,portals:x.portals.map(p=>({...p})),bpm:x.bpm,theme:x.theme,music:x.music})),
+      surfaces:()=>({platforms:platforms.map(p=>({...p})),floorGaps:floorGaps.map(g=>({...g})),hazards:hazards.map(h=>({...h}))}),
       audio:()=>({context:!!audioContext,state:audioContext?audioContext.state:'uninitialized',analyser:!!musicAnalyser,bufferIndex:musicBufferIndex,duration:musicBuffer?musicBuffer.duration:0,loopStart:musicLoopStart,loopEnd:musicLoopEnd,playing:musicPlayback.playing,logicalPosition:musicPosition(),sourceLoop:musicPlayback.source?musicPlayback.source.loop:false,legacyAudioElements:document.querySelectorAll('audio').length}),
       stressEndless:(n=10000)=>{
         selectedMode='endless';gameState='run';world=0;buildLevel(selectedLevel);resetDynamicObjects();

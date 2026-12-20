@@ -1051,7 +1051,8 @@
     }
   }
 
-  function drawOrbsPadsPortals() {
+  function drawOrbsPadsPortals() {    const palette = LEVELS[selectedLevel].palette;
+
     for (let i = 0; i < orbs.length; i++) {
       const o = orbs[i];
       if (o.used) continue;

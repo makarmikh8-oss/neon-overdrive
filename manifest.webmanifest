@@ -1,8 +1,8 @@
 {
   "name": "NEON OVERDRIVE",
   "short_name": "NEON OVERDRIVE",
-  "description": "Оригинальный неоновый ритм-платформер для iPhone.",
-  "start_url": "./",
+  "description": "Оригинальный неоновый ритм-платформер.",
+  "start_url": "./?v=6",
   "scope": "./",
   "display": "standalone",
   "display_override": [

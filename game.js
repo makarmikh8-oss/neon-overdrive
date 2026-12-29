@@ -78,15 +78,15 @@
     },
     {
       name:'PULSE TOWER', label:'PULSE TOWER', difficulty:'HARD → INSANE', genre:'MELODIC ARCADE DNB',
-      bpm:160, offset:0, baseSpeed:405, length:38200, gravity:2160, jump:825, theme:'columns',
+      bpm:158, offset:0, baseSpeed:400, length:39400, gravity:2160, jump:825, theme:'columns',
       waveSpeed:535, portals:[
-        {x:14600,mode:'ship',grace:760},
-        {x:20750,mode:'cube'},
-        {x:26300,mode:'wave'},
-        {x:32900,mode:'cube'}
+        {x:15000,mode:'ship',grace:760},
+        {x:20500,mode:'cube'},
+        {x:26600,mode:'wave'},
+        {x:33100,mode:'cube'}
       ], music:'pulse_tower_x.mp3',
       colors:{bg1:'#10051f',bg2:'#3b0d5c',grid:'#713b9b',accent:'#e879ff',secondary:'#63e8ff',hazard:'#fff08a',block:'#762c96',player:'#a8ff35'},
-      zones:[{x:0,m:1},{x:8500,m:1.04},{x:17400,m:1.10},{x:26300,m:1.16},{x:33000,m:1.22}], lyrics:[]
+      zones:[{x:0,m:1},{x:8500,m:1.04},{x:17400,m:1.08},{x:26300,m:1.12},{x:33100,m:1.08}], lyrics:[]
     }
   ];
 
@@ -260,7 +260,7 @@
     } else {
       $('menuEyebrow').textContent = 'SEVEN ORIGINAL RHYTHM WORLDS';
       title.innerHTML = 'NEON <span>OVERDRIVE X</span>';
-      subtitle.textContent = 'Семь ритм-миров. Новая PULSE TOWER объединяет колонны, платформы, самолёт и волну-стрелку.';
+      subtitle.textContent = 'PULSE TOWER: блоки для прыжков, колонны, узкие коридоры, самолёт и сложная волна-стрелка.';
       $('playBtn').textContent = 'ИГРАТЬ ▶';
     }
     const menuChoice = gameState==='menu' || gameState==='won';
@@ -280,7 +280,7 @@
     const nw = Math.max(1,r.width), nh = Math.max(1,r.height);
     cssW = nw; cssH = nh;
     logicalW = Math.max(1120,nh>0 ? nw/nh*H : 1280);
-    let cap = quality==='low' ? .92 : quality==='high' ? 1.15 : .94;
+    let cap = quality==='low' ? .68 : quality==='high' ? 1.15 : .88;
     if (quality==='auto') cap *= renderScale;
     const ndpr = Math.min(window.devicePixelRatio || 1,cap);
     const cw = Math.max(1,Math.round(nw*ndpr));
@@ -326,9 +326,9 @@
     }
     return true;
   }
-  function platformFlightSteps(fromTop,toTop,L) {
+  function platformFlightSteps(fromTop,toTop,L,launchSpeed=L.jump) {
     // Match the live semi-implicit Euler integrator exactly at 120 Hz.
-    let vy=-L.jump,bottom=fromTop;
+    let vy=-launchSpeed,bottom=fromTop;
     for(let steps=1;steps<=360;steps++){
       vy+=L.gravity*STEP;
       bottom+=vy*STEP;
@@ -366,6 +366,35 @@
     // At landing the player's center is 19 px ahead of its anchor; keep a 14 px safety margin.
     const gapEnd=lastX-18+finalDistance+5;
     addFloorGap(gapStart,Math.max(0,gapEnd-gapStart));
+  }
+  function addPillarCourse(start,specs,levelIndex=6) {
+    // Purpose-built block-jump route: each spec is [topY, width, bodyDepth].
+    // A block with a deep body reaches the floor; a shallow one is a floating, landable ledge.
+    const L=LEVELS[levelIndex];let x=start,lastX=start,lastTop=FLOOR;const placed=[];
+    for(let i=0;i<specs.length;i++){
+      const [top,w,depth]=specs[i];
+      const item={x:Math.round(x),y:top,w,h:depth};
+      platforms.push(item);placed.push(item);lastX=x;lastTop=top;
+      if(i<specs.length-1){
+        const steps=platformFlightSteps(top,specs[i+1][0],L);
+        x+=platformTravelDistance(x-18,steps,L);
+      }
+    }
+    // The opening pad launches the cube onto the first raised block. Solve its position
+    // against the same fixed-step physics and speed zones used by the live simulation.
+    const firstSteps=platformFlightSteps(FLOOR,specs[0][0],L,1120);
+    let padX=start-370;
+    for(let k=0;k<5;k++){
+      const distance=platformTravelDistance(padX-19,firstSteps,L);
+      padX=start-1-distance;
+    }
+    addPad(Math.round(padX));
+    const finalSteps=platformFlightSteps(lastTop,FLOOR,L);
+    const finalDistance=platformTravelDistance(lastX-18,finalSteps,L);
+    const gapStart=start-135;
+    const gapEnd=lastX-18+finalDistance+8;
+    addFloorGap(gapStart,Math.max(0,gapEnd-gapStart));
+    return placed;
   }
 
   function buildLevel(index) {
@@ -477,45 +506,89 @@
       addOrb(29280,420); addOrb(29500,345); addPad(30600);
       addSpike(30900,3); addSaw(31550,530,29,25); addSpike(32200,3); addBlock(33000,94); addSpike(33600,3);
     }
-    // LEVEL 07 — PULSE TOWER: columns, ceiling teeth, real platforms, ship and wave sections.
+    // LEVEL 07 — PULSE TOWER REBUILD: a block-first route inspired by the supplied Jumper footage.
     else {
-      // Cube intro: short readable jumps first, then alternating floor pillars and hanging columns.
-      addSpike(820,2); addColumn(1570,FLOOR-110,110,72); addSpike(1905,2);
-      addColumn(2630,CEILING,168,64); addSpike(3350,3);
-      addColumn(4210,FLOOR-110,110,76); addColumn(5030,CEILING,145,62);
-      addSpike(5720,2); addSaw(6200,500,25,24); addSpike(6740,3);
+      // OPENING: floor pillars, overhead teeth, suspended blocks and a clear first jump cue.
+      addSpike(650,2); addColumn(1260,FLOOR-100,100,58); addOrb(1395,405);
+      addSpike(1770,2); addColumn(2240,CEILING,98,66);
 
-      // Two real platform chains: jumps are calculated with this level's physics and speed gates.
-      addPlatformRun(7550,[505,478,450,470,495,462,485],[246,238,230,242],6);
-      addSpike(10180,2); addColumn(10840,FLOOR-108,108,70); addSpike(11220,3);
-      addPlatformRun(11780,[500,472,448,468,492,460,482,500],[242,236,230,238],6);
-      addSpike(13920,2);
+      // BLOCK COURSE A — narrow, tall columns alternate with floating ledges.
+      // The first tower is the landing target of the opening auto-pad.
+      const A=addPillarCourse(3000,[
+        [478,90,106],[488,120,96],[438,102,146],[388,96,196],[430,92,36],
+        [478,112,106],[405,94,179],[360,98,36],[418,94,166],
+        [474,110,110],[415,90,170],[374,98,36],[435,110,149],[488,122,96]
+      ],6);
+      addPlatformSpike(A[5].x+66,1,A[5].y,4,.78);
+      addPlatformSpike(A[9].x+62,1,A[9].y,4,.82);
+      addPlatformSpike(A[12].x+66,1,A[12].y,4,.76);
+      addOrb(A[3].x+58,A[3].y-104); addOrb(A[7].x+48,A[7].y-102);
+      addSpike(5450,2,5,'ceiling',.88);
 
-      // Ship tunnel: thick top/bottom columns leave a deliberate flying lane.
+      // INTERLUDE 1 — no endless spike carpet: low blocks, hanging teeth and a saw timing cue.
+      addSpike(7900,2); addBlock(8350,82,70,FLOOR-82); addSpike(8640,1);
+      addColumn(8790,CEILING,72,64);
+
+      // BLOCK COURSE B — a second, more irregular climb with two floating transfer ledges.
+      const B=addPillarCourse(9250,[
+        [490,120,94],[440,100,144],[390,95,194],[430,90,36],
+        [480,112,104],[410,92,174],[365,98,36],[420,94,164],
+        [475,110,109],[415,92,169],[380,98,36]
+      ],6);
+      addPlatformSpike(B[2].x+49,1,B[2].y,4,.82);
+      addPlatformSpike(B[7].x+52,1,B[7].y,4,.78);
+      addOrb(B[4].x+53,B[4].y-108); addOrb(B[8].x+55,B[8].y-100);
+      addColumn(13180,CEILING,78,58); addSpike(13880,2,5,'ceiling',.9);
+
+      // APPROACH TO FLIGHT: vertical columns alternate with short ground gaps and suspended blocks.
+      addSpike(13070,2); addColumn(13510,FLOOR-100,100,60);
+      addSpike(13930,2,5,'ceiling',.9); addPlatform(14320,385,74,58); addOrb(14440,335);
+
+      // SHIP RUN — narrower gates and changing lane height; the silhouette and trail are visible here.
       const shipGates=[
-        [15380,236,270],[16220,302,244],[17060,258,258],
-        [17900,318,232],[18740,246,272],[19580,292,246]
+        [15320,224,190],[15850,276,184],[16380,232,188],[16910,286,180],
+        [17440,218,190],[17970,274,184],[18500,236,184],[19030,290,178],
+        [19560,226,190],[20090,278,182]
       ];
-      for(let i=0;i<shipGates.length;i++){const [x,y,h]=shipGates[i];addWall(x,y,h,64);if(i%2===1)addSaw(x+126,y+h*.5,22,18);}
+      for(let i=0;i<shipGates.length;i++){
+        const [x,y,h]=shipGates[i];addWall(x,y,h,54);
+        if(i===2||i===6)addSaw(x+154,y+h*.5,20,12);
+      }
 
-      // Back to cube: vertical columns, ground teeth and ceiling spikes form a compact gauntlet.
-      addColumn(21380,FLOOR-110,110,72); addSpike(21750,2);
-      addColumn(22520,CEILING,162,66); addSpike(22920,3);
-      addColumn(23800,FLOOR-112,112,78); addSpike(24210,2,5,'ceiling',.95);
-      addBlock(24900,72); addSpike(25400,3);
+      // CUBE RETURN — a quiet reset beat, then the third climb with tighter block spacing.
+      addSpike(21140,2); addColumn(21380,CEILING,68,60);
+      const C=addPillarCourse(22000,[
+        [488,122,96],[438,102,146],[385,96,199],[425,92,36],
+        [478,112,106],[405,94,179],[360,98,36],[418,94,166],
+        [474,110,110],[412,92,172],[372,98,36]
+      ],6);
+      // Keep the first landing on the third course readable; its challenge comes from the jump itself.
+      addOrb(C[8].x+48,C[8].y-96);
+      addOrb(C[2].x+55,C[2].y-105); addOrb(C[6].x+52,C[6].y-100);
+      addSpike(25780,2); addColumn(26110,CEILING,66,58); addPlatform(26380,460,76,62);
 
-      // Wave corridor: alternating gates create the rising/falling arrow path seen in the reference.
+      // WAVE / ARROW RUN — tight alternating channels, not widely spaced open gates.
+      // The lane moves up/down in short steps so the arrow must trace a deliberate zig-zag.
       const waveGates=[
-        [27020,238,250],[27720,292,220],[28420,246,248],
-        [29120,310,215],[29820,252,242],[30520,292,222],
-        [31220,242,250],[31920,300,224]
+        [26920,188,144],[27240,270,138],[27560,202,142],[27880,288,136],
+        [28200,215,140],[28520,300,136],[28840,195,142],[29160,278,136],
+        [29480,208,142],[29800,294,136],[30120,185,142],[30440,274,136],
+        [30760,212,142],[31080,296,136],[31400,196,142],[31720,282,136],
+        [32040,205,142],[32360,292,136]
       ];
-      for(let i=0;i<waveGates.length;i++){const [x,y,h]=waveGates[i];addWall(x,y,h,48);}
+      for(let i=0;i<waveGates.length;i++){
+        const [x,y,h]=waveGates[i];addWall(x,y,h,48);
+        if(i===4||i===9||i===14)addSaw(x+122,y+h*.5+(i%2?50:-50),16,7);
+      }
 
-      // Final cube return: wider gaps, then a short speed-finish sequence.
-      addSpike(33380,2); addColumn(34080,FLOOR-110,110,72);
-      addSpike(34510,3); addColumn(35250,CEILING,140,62);
-      addSpike(35800,2); addSaw(36600,510,27,20); addSpike(37200,3);
+      // FINAL CUBE — a last elevated block route followed by a short, readable finish sprint.
+      const D=addPillarCourse(34800,[
+        [490,122,94],[440,102,144],[390,96,194],[430,90,36],
+        [480,112,104],[408,94,176],[365,98,36],[425,100,159],[480,122,104]
+      ],6);
+      addPlatformSpike(D[4].x+62,1,D[4].y,4,.78);
+      addOrb(D[2].x+55,D[2].y-105); addOrb(D[6].x+52,D[6].y-100);
+      addSpike(38120,2); addColumn(38520,CEILING,86,62); addSaw(38900,510,25,18); addSpike(39250,3);
     }
     hazards.sort((a,b)=>a.x-b.x); orbs.sort((a,b)=>a.x-b.x); pads.sort((a,b)=>a.x-b.x);
     platforms.sort((a,b)=>a.x-b.x); floorGaps.sort((a,b)=>a.x-b.x);
@@ -1298,14 +1371,25 @@
     const C=LEVELS[selectedLevel].colors;
     for(let i=platformStart;i<platforms.length;i++){
       const p=platforms[i],x=p.x-world;if(x>logicalW+20)break;if(x+p.w<-20)continue;
-      // Solid platform body, bright top lip, inset panels and a subtle underside highlight.
+      // Solid, landable block. Deep bodies read as columns; shallow bodies stay floating ledges.
+      const tower=p.h>58;
       ctx.fillStyle=C.block;ctx.fillRect(x,p.y,p.w,p.h);
       ctx.fillStyle=C.secondary+'55';ctx.fillRect(x+4,p.y+7,p.w-8,Math.max(4,p.h-11));
-      ctx.fillStyle=C.accent;ctx.fillRect(x,p.y,p.w,4);
+      ctx.fillStyle=C.accent;ctx.fillRect(x-1,p.y,p.w+2,4);
       ctx.fillStyle='#efffff';ctx.fillRect(x+8,p.y+1,Math.min(28,p.w-16),2);
-      ctx.fillStyle='rgba(4,12,34,.72)';
-      for(let xx=x+15;xx<x+p.w-12;xx+=42)ctx.fillRect(xx,p.y+12,21,5);
-      ctx.strokeStyle=C.accent+'88';ctx.lineWidth=1;ctx.strokeRect(x+.5,p.y+.5,p.w-1,p.h-1);
+      ctx.fillStyle='rgba(4,12,34,.76)';
+      for(let xx=x+12;xx<x+p.w-9;xx+=tower?30:42){
+        ctx.fillRect(xx,p.y+12,Math.min(tower?13:21,p.w-18),Math.max(5,Math.min(10,p.h-16)));
+      }
+      if(tower){
+        ctx.strokeStyle=C.secondary+'88';ctx.lineWidth=1;
+        for(let yy=p.y+31;yy<p.y+p.h-8;yy+=27){ctx.beginPath();ctx.moveTo(x+5,yy);ctx.lineTo(x+p.w-5,yy);ctx.stroke();}
+        ctx.fillStyle=C.accent+'55';ctx.fillRect(x+5,p.y+p.h-7,p.w-10,3);
+        ctx.fillStyle='rgba(235,249,255,.52)';ctx.fillRect(x+7,p.y+8,3,Math.max(8,p.h-16));
+      }else{
+        ctx.fillStyle='rgba(4,12,34,.72)';ctx.fillRect(x+7,p.y+12,Math.max(6,p.w-14),Math.max(6,p.h-19));
+      }
+      ctx.strokeStyle=C.accent+'aa';ctx.lineWidth=1.15;ctx.strokeRect(x+.5,p.y+.5,p.w-1,p.h-1);
       ctx.fillStyle=C.hazard+'55';ctx.fillRect(x+5,p.y+p.h-3,p.w-10,2);
     }
   }
@@ -1321,8 +1405,12 @@
         ctx.strokeStyle='#e9eaff';ctx.lineWidth=1.5;ctx.strokeRect(x+.75,y+.75,h.w-1.5,h.h-1.5);
       }else if(h.type==='column'){
         const y=h.y;
+        if(y===CEILING){
+          ctx.strokeStyle=C.secondary+'88';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x+h.w*.5,CEILING-32);ctx.lineTo(x+h.w*.5,y);ctx.stroke();
+          ctx.fillStyle=C.accent+'88';ctx.fillRect(x+h.w*.5-3,CEILING-35,6,3);
+        }
         ctx.fillStyle=C.block;ctx.fillRect(x,y,h.w,h.h);
-        ctx.fillStyle='rgba(8,7,31,.58)';ctx.fillRect(x+7,y+8,h.w-14,h.h-16);
+        ctx.fillStyle='rgba(8,7,31,.62)';ctx.fillRect(x+7,y+8,h.w-14,h.h-16);
         ctx.fillStyle=C.secondary+'66';ctx.fillRect(x+4,y+8,4,h.h-16);ctx.fillRect(x+h.w-8,y+8,4,h.h-16);
         ctx.fillStyle=C.accent;ctx.fillRect(x-3,y+3,h.w+6,5);ctx.fillRect(x-3,y+h.h-8,h.w+6,5);
         ctx.fillStyle='rgba(245,238,255,.62)';
@@ -1369,9 +1457,9 @@
       const oldest=trail[trailCount-1],newest=trail[0];
       const oldX=oldest.x-world,newX=newest.x-world;
       const wave=playerMode==='wave';
-      const wakeColor=wave?'#ff4cdd':playerMode==='ship'?C.accent:C.secondary;
-      const outerWidth=wave?27:playerMode==='ship'?21:17;
-      const innerWidth=wave?12:playerMode==='ship'?9:7;
+      const wakeColor=wave?(selectedLevel===6?'#ffe13a':'#ff4cdd'):playerMode==='ship'?C.accent:C.secondary;
+      const outerWidth=wave?(selectedLevel===6?32:27):playerMode==='ship'?21:17;
+      const innerWidth=wave?(selectedLevel===6?15:12):playerMode==='ship'?9:7;
       const gradient=ctx.createLinearGradient(oldX,oldest.y,newX,newest.y);
       gradient.addColorStop(0,'rgba(255,255,255,0)');
       gradient.addColorStop(.24,wakeColor+'35');
@@ -1423,9 +1511,9 @@
       ctx.fillStyle='#17254b';ctx.fillRect(-12,-2,7,4);
     }else{
       // Wave mode is drawn as a sharp arrowhead, not a diamond; its 45-degree vector remains unchanged.
-      ctx.rotate(velocityY<0?-Math.PI/4:Math.PI/4);ctx.fillStyle=C.player;ctx.beginPath();ctx.moveTo(20,0);ctx.lineTo(-14,-12);ctx.lineTo(-7,0);ctx.lineTo(-14,12);ctx.closePath();ctx.fill();
-      ctx.strokeStyle='#f4ffff';ctx.lineWidth=2.2;ctx.stroke();ctx.fillStyle='#fff';ctx.fillRect(-5,-2,7,4);
-      ctx.shadowColor=C.accent;ctx.shadowBlur=quality==='low'?0:12;ctx.strokeStyle=C.accent;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-9,0);ctx.lineTo(-21,0);ctx.stroke();ctx.shadowBlur=0;
+      ctx.rotate(velocityY<0?-Math.PI/4:Math.PI/4);ctx.fillStyle=selectedLevel===6?'#352052':C.player;ctx.beginPath();ctx.moveTo(20,0);ctx.lineTo(-14,-12);ctx.lineTo(-7,0);ctx.lineTo(-14,12);ctx.closePath();ctx.fill();
+      ctx.strokeStyle=selectedLevel===6?'#fff0a0':'#f4ffff';ctx.lineWidth=2.2;ctx.stroke();ctx.fillStyle='#fff';ctx.fillRect(-5,-2,7,4);
+      ctx.shadowColor=selectedLevel===6?'#ffe13a':C.accent;ctx.shadowBlur=quality==='low'?0:12;ctx.strokeStyle=selectedLevel===6?'#ffe13a':C.accent;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-9,0);ctx.lineTo(-21,0);ctx.stroke();ctx.shadowBlur=0;
     }
     ctx.restore();
   }
@@ -1577,13 +1665,13 @@
 
   loadSave();setCanvasSize();updateMenu();
   if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)){
-    window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=0.9').catch(()=>{}),{once:true});
+    window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=0.9.2').catch(()=>{}),{once:true});
   }
 
   // Test hook is present only when explicitly requested with ?test=1.
   if(new URLSearchParams(location.search).has('test')){
     window.__NEON_TEST__={
-      get:()=>({state:gameState,mode:playerMode,world,y:playerY,grounded,progress,level:selectedLevel,jumps:jumpCount,checkpoint:checkpointWorld,hazards:hazards.length,orbs:orbs.length,pads:pads.length,platforms:platforms.length,floorGaps:floorGaps.length,hazardStart,platformStart,floorGapStart,shipGraceUntil,shipAssistUntil,playerX,portalIndex,portals:LEVELS[selectedLevel].portals.map(p=>({...p})),speed:gameSpeed*modeSpeedFactor,trailSamples:trailCount,trailWorldSpan:trailCount>1?trail[0].x-trail[trailCount-1].x:0}),
+      get:()=>({state:gameState,mode:playerMode,world,y:playerY,vy:velocityY,grounded,progress,level:selectedLevel,jumps:jumpCount,checkpoint:checkpointWorld,hazards:hazards.length,orbs:orbs.length,pads:pads.length,platforms:platforms.length,floorGaps:floorGaps.length,hazardStart,platformStart,floorGapStart,shipGraceUntil,shipAssistUntil,playerX,portalIndex,portals:LEVELS[selectedLevel].portals.map(p=>({...p})),speed:gameSpeed*modeSpeedFactor,trailSamples:trailCount,trailWorldSpan:trailCount>1?trail[0].x-trail[trailCount-1].x:0}),
       start:()=>{resetRun(false);},
       advance:(n)=>{for(let i=0;i<n;i++)update(STEP);},
       hold:(v)=>{actionHeld=!!v;},

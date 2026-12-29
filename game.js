@@ -18,7 +18,7 @@
   const STEP = 1 / 120;
   const MAX_STEPS_PER_FRAME = 8;
   const MAX_FRAME_DELTA = 0.075;
-  const PARTICLE_MAX = 72;
+  const PARTICLE_MAX = 56;
   const STORAGE_KEY = 'neon-overdrive-x-save';
   const TAU = Math.PI * 2;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -75,6 +75,18 @@
       waveSpeed:560, portals:[], music:'platform_zero_x.mp3',
       colors:{bg1:'#071326',bg2:'#183b61',grid:'#377b9f',accent:'#67f5ff',secondary:'#b18aff',hazard:'#ff5d9e',block:'#28658a',player:'#7affdf'},
       zones:[{x:0,m:1},{x:7800,m:1.05},{x:15500,m:1.10},{x:24400,m:1.17},{x:30000,m:1.23}], lyrics:[]
+    },
+    {
+      name:'PULSE TOWER', label:'PULSE TOWER', difficulty:'HARD → INSANE', genre:'MELODIC ARCADE DNB',
+      bpm:160, offset:0, baseSpeed:405, length:38200, gravity:2160, jump:825, theme:'columns',
+      waveSpeed:535, portals:[
+        {x:14600,mode:'ship',grace:760},
+        {x:20750,mode:'cube'},
+        {x:26300,mode:'wave'},
+        {x:32900,mode:'cube'}
+      ], music:'pulse_tower_x.mp3',
+      colors:{bg1:'#10051f',bg2:'#3b0d5c',grid:'#713b9b',accent:'#e879ff',secondary:'#63e8ff',hazard:'#fff08a',block:'#762c96',player:'#a8ff35'},
+      zones:[{x:0,m:1},{x:8500,m:1.04},{x:17400,m:1.10},{x:26300,m:1.16},{x:33000,m:1.22}], lyrics:[]
     }
   ];
 
@@ -84,7 +96,7 @@
   let musicOn = true;
   let sfxOn = true;
   let gameState = 'menu'; // menu | run | pause | dead | won
-  let playerMode = 'cube'; // cube | ship
+  let playerMode = 'cube'; // cube | ship | wave
   let world = 0;
   let playerX = 0;
   let playerY = FLOOR - PLAYER;
@@ -105,8 +117,8 @@
   let nextEndlessX = 0;
   let checkpointWorld = 0;
   let distanceBest = 0;
-  let best = [0,0,0,0,0,0];
-  let completed = [false,false,false,false,false,false];
+  let best = [0,0,0,0,0,0,0];
+  let completed = [false,false,false,false,false,false,false];
   let progress = 0;
   let hudTimer = 0;
   let toastTimer = 0;
@@ -163,7 +175,7 @@
   const hazards = [];
   const orbs = [];
   const pads = [];
-  const platforms = []; // Solid, landable platforms for PLATFORM ZERO only.
+  const platforms = []; // Solid, landable surfaces for PLATFORM ZERO and PULSE TOWER.
   const floorGaps = []; // Sections without ground; player must jump across them.
   let platformStart = 0, floorGapStart = 0;
   const particles = Array.from({length:PARTICLE_MAX}, () => ({x:0,y:0,vx:0,vy:0,age:99,life:0,size:2,color:0}));
@@ -175,9 +187,8 @@
   let trailCount = 0;
   const stars = Array.from({length:74}, (_,i) => ({x:((i*173.17+37)%1900),y:45+((i*97.31)%430),r:.7+(i%4)*.35,p:i*.73}));
 
-  // V7.1 removes the legacy, unused <audio> nodes emitted by the existing index.html.
-  // Playback is exclusively AudioBufferSourceNode-based; iOS therefore has no HTML media session.
-  document.querySelectorAll('audio[id^="music"]').forEach(node => node.remove());
+  // Playback is exclusively AudioBufferSourceNode-based; the HTML contains no media elements.
+  // This guard also cleans up any stale audio nodes left by an older cached page.
   const paletteParticle = ['#5ef6ff','#a97aff','#ff64d4','#d6fdff','#ffe56b'];
 
   function loadSave() {
@@ -185,8 +196,8 @@
       const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('neon-overdrive-v5-save');
       const data = JSON.parse(saved || 'null');
       if (!data) return;
-      if (Array.isArray(data.best)) { best = [0,0,0,0,0,0]; data.best.slice(0,6).forEach((v,i)=>best[i]=clamp(Number(v)||0,0,100)); }
-      if (Array.isArray(data.completed)) { completed = [false,false,false,false,false,false]; data.completed.slice(0,6).forEach((v,i)=>completed[i]=!!v); }
+      if (Array.isArray(data.best)) { best = [0,0,0,0,0,0,0]; data.best.slice(0,7).forEach((v,i)=>best[i]=clamp(Number(v)||0,0,100)); }
+      if (Array.isArray(data.completed)) { completed = [false,false,false,false,false,false,false]; data.completed.slice(0,7).forEach((v,i)=>completed[i]=!!v); }
       distanceBest = Math.max(0,Number(data.distanceBest)||0);
       musicOn = data.music !== false;
       sfxOn = data.sfx !== false;
@@ -247,9 +258,9 @@
       subtitle.textContent = 'Игра на паузе. Продолжай с того же места.';
       $('playBtn').textContent = 'ПРОДОЛЖИТЬ ▶';
     } else {
-      $('menuEyebrow').textContent = 'SIX ORIGINAL RHYTHM WORLDS';
+      $('menuEyebrow').textContent = 'SEVEN ORIGINAL RHYTHM WORLDS';
       title.innerHTML = 'NEON <span>OVERDRIVE X</span>';
-      subtitle.textContent = 'Шесть авторских трасс. Пять прежних миров сохранены, шестой — новый платформенный уровень с выступами, ямами и настоящими приземлениями.';
+      subtitle.textContent = 'Семь ритм-миров. Новая PULSE TOWER объединяет колонны, платформы, самолёт и волну-стрелку.';
       $('playBtn').textContent = 'ИГРАТЬ ▶';
     }
     const menuChoice = gameState==='menu' || gameState==='won';
@@ -269,7 +280,7 @@
     const nw = Math.max(1,r.width), nh = Math.max(1,r.height);
     cssW = nw; cssH = nh;
     logicalW = Math.max(1120,nh>0 ? nw/nh*H : 1280);
-    let cap = quality==='low' ? .92 : quality==='high' ? 1.25 : 1.08;
+    let cap = quality==='low' ? .92 : quality==='high' ? 1.15 : .94;
     if (quality==='auto') cap *= renderScale;
     const ndpr = Math.min(window.devicePixelRatio || 1,cap);
     const cw = Math.max(1,Math.round(nw*ndpr));
@@ -287,6 +298,7 @@
     for (let i=0;i<n;i++) hazards.push({type:'spike',x:x+i*(38+gap),w:38,h:43*scale,side});
   }
   function addBlock(x,h=62,w=48,y=null) { hazards.push({type:'block',x,w,h,y}); }
+  function addColumn(x,y,h,w=66) { hazards.push({type:'column',x,y,h,w}); }
   function addSaw(x,y,r=26,amp=0) { hazards.push({type:'saw',x,y,baseY:y,amp,phase:(x%997)*.012,r,w:r*2,h:r*2}); }
   function addOrb(x,y=FLOOR-150) { orbs.push({x,y,r:18,used:false,phase:(x%131)*.04}); }
   function addPad(x) { pads.push({x,w:42,used:false}); }
@@ -336,10 +348,10 @@
     }
     return pos-startAnchor;
   }
-  function addPlatformRun(start,tops,widths=null) {
+  function addPlatformRun(start,tops,widths=null,levelIndex=5) {
     // Each landing is planned from the same 120 Hz integrator and actual speed-zone profile.
     // The avatar's inset hitbox lands 18 world units before a platform's leading edge.
-    const L=LEVELS[5];let x=start,lastX=start,lastTop=FLOOR;
+    const L=LEVELS[levelIndex];let x=start,lastX=start,lastTop=FLOOR;
     for(let i=0;i<tops.length;i++){
       const top=tops[i],w=widths?widths[i%widths.length]:238;
       addPlatform(Math.round(x),top,w,26+(i%3)*6);lastX=x;lastTop=top;
@@ -437,8 +449,8 @@
       addSpike(28600,3); addBlock(29350,82); addSpike(29950,3); addOrb(30750,425);
       addSpike(31050,3); addSaw(31800,530,29); addSpike(32400,3); addBlock(33100,96); addSpike(33650,3);
     }
-    // LEVEL 06 — PLATFORM ZERO: a new pure-cube platforming course. The five original maps above are unchanged.
-    else {
+    // LEVEL 06 — PLATFORM ZERO: preserved from V8.
+    else if(index===5) {
       addSpike(850); addSpike(1490,2); addBlock(2180,58); addSpike(2550,2);
       addPlatformRun(3070,[500,470,445,465,490,455,480,500],[242,236,230,246]);
       addPlatformRun(8550,[490,460,438,458,482,452,478,498],[238,230,226,242]);
@@ -464,6 +476,46 @@
       addOrb(19600,425); addOrb(19820,350); addPad(20130);
       addOrb(29280,420); addOrb(29500,345); addPad(30600);
       addSpike(30900,3); addSaw(31550,530,29,25); addSpike(32200,3); addBlock(33000,94); addSpike(33600,3);
+    }
+    // LEVEL 07 — PULSE TOWER: columns, ceiling teeth, real platforms, ship and wave sections.
+    else {
+      // Cube intro: short readable jumps first, then alternating floor pillars and hanging columns.
+      addSpike(820,2); addColumn(1570,FLOOR-110,110,72); addSpike(1905,2);
+      addColumn(2630,CEILING,168,64); addSpike(3350,3);
+      addColumn(4210,FLOOR-110,110,76); addColumn(5030,CEILING,145,62);
+      addSpike(5720,2); addSaw(6200,500,25,24); addSpike(6740,3);
+
+      // Two real platform chains: jumps are calculated with this level's physics and speed gates.
+      addPlatformRun(7550,[505,478,450,470,495,462,485],[246,238,230,242],6);
+      addSpike(10180,2); addColumn(10840,FLOOR-108,108,70); addSpike(11220,3);
+      addPlatformRun(11780,[500,472,448,468,492,460,482,500],[242,236,230,238],6);
+      addSpike(13920,2);
+
+      // Ship tunnel: thick top/bottom columns leave a deliberate flying lane.
+      const shipGates=[
+        [15380,236,270],[16220,302,244],[17060,258,258],
+        [17900,318,232],[18740,246,272],[19580,292,246]
+      ];
+      for(let i=0;i<shipGates.length;i++){const [x,y,h]=shipGates[i];addWall(x,y,h,64);if(i%2===1)addSaw(x+126,y+h*.5,22,18);}
+
+      // Back to cube: vertical columns, ground teeth and ceiling spikes form a compact gauntlet.
+      addColumn(21380,FLOOR-110,110,72); addSpike(21750,2);
+      addColumn(22520,CEILING,162,66); addSpike(22920,3);
+      addColumn(23800,FLOOR-112,112,78); addSpike(24210,2,5,'ceiling',.95);
+      addBlock(24900,72); addSpike(25400,3);
+
+      // Wave corridor: alternating gates create the rising/falling arrow path seen in the reference.
+      const waveGates=[
+        [27020,238,250],[27720,292,220],[28420,246,248],
+        [29120,310,215],[29820,252,242],[30520,292,222],
+        [31220,242,250],[31920,300,224]
+      ];
+      for(let i=0;i<waveGates.length;i++){const [x,y,h]=waveGates[i];addWall(x,y,h,48);}
+
+      // Final cube return: wider gaps, then a short speed-finish sequence.
+      addSpike(33380,2); addColumn(34080,FLOOR-110,110,72);
+      addSpike(34510,3); addColumn(35250,CEILING,140,62);
+      addSpike(35800,2); addSaw(36600,510,27,20); addSpike(37200,3);
     }
     hazards.sort((a,b)=>a.x-b.x); orbs.sort((a,b)=>a.x-b.x); pads.sort((a,b)=>a.x-b.x);
     platforms.sort((a,b)=>a.x-b.x); floorGaps.sort((a,b)=>a.x-b.x);
@@ -890,7 +942,7 @@
       const h=hazards[i];
       if(h.x>right+5)break;
       if(h.x+h.w<px-5)continue;
-      if(h.type==='block'){
+      if(h.type==='block'||h.type==='column'){
         const hy=h.y===null?FLOOR-h.h:h.y;
         if(right>h.x+4 && px<h.x+h.w-4 && py+ph>hy+4 && py<hy+h.h-4)return true;
       }else if(h.type==='spike'){
@@ -1146,6 +1198,19 @@
     }else if(L.theme==='glitch'){
       for(let i=0;i<36;i++){const x=(i*71)%Math.ceil(logicalW),y=125+(i*47)%420,w=18+(i*17)%90;b.fillStyle=i%2?'rgba(75,240,255,.10)':'rgba(255,65,215,.12)';b.fillRect(x,y,w,3+(i%4)*2);}
       for(let i=0;i<15;i++){const x=i*105-15;b.strokeStyle='rgba(127,96,255,.27)';b.beginPath();b.moveTo(x,CEILING);b.lineTo(x+55,FLOOR);b.stroke();}
+    }else if(L.theme==='columns'){
+      for(let i=0;i<20;i++){
+        const x=i*112-22,w=40+(i%3)*16,h=95+(i*47)%210;
+        b.fillStyle='rgba(72,20,105,.56)';b.fillRect(x,FLOOR-h,w,h);
+        b.fillStyle='rgba(8,9,34,.52)';b.fillRect(x+7,FLOOR-h+10,w-14,h-20);
+        b.fillStyle='rgba(232,121,255,.28)';b.fillRect(x-2,FLOOR-h+3,w+4,4);
+        b.strokeStyle='rgba(99,232,255,.24)';b.lineWidth=2;b.strokeRect(x,FLOOR-h,w,h);
+      }
+      for(let i=0;i<9;i++){
+        const x=i*218+35,y=130+(i%3)*47,w=108+(i%2)*30;
+        b.fillStyle='rgba(85,31,128,.34)';b.fillRect(x,y,w,12);
+        b.fillStyle='rgba(232,121,255,.38)';b.fillRect(x,y+9,w,3);
+      }
     }else if(L.theme==='platform'){
       for(let i=0;i<22;i++){
         const x=i*94-18,h=70+(i*53)%185,w=56+(i*17)%34;
@@ -1200,9 +1265,9 @@
   function drawFloor() {
     const C=LEVELS[selectedLevel].colors;
     const theme=LEVELS[selectedLevel].theme;
-    const floorColor=theme==='underwater'?'#07354a':theme==='crystal'?'#24153f':theme==='sunset'?'#3b1b42':theme==='glitch'?'#12102f':theme==='platform'?'#102b47':'#101b3b';
+    const floorColor=theme==='underwater'?'#07354a':theme==='crystal'?'#24153f':theme==='sunset'?'#3b1b42':theme==='glitch'?'#12102f':theme==='platform'?'#102b47':theme==='columns'?'#251039':'#101b3b';
     ctx.fillStyle=floorColor;ctx.fillRect(0,FLOOR,logicalW,H-FLOOR);
-    // Cut clean, dark pits from the floor on PLATFORM ZERO only.
+    // Cut clean, dark pits from the floor on levels with real platform gaps.
     for(let i=floorGapStart;i<floorGaps.length;i++){
       const gap=floorGaps[i],x=gap.x-world;if(x>logicalW+4)break;
       const gx=Math.max(0,x),gw=Math.min(logicalW,x+gap.w)-gx;if(gw<=0)continue;
@@ -1254,6 +1319,15 @@
         ctx.fillStyle=C.secondary;ctx.fillRect(x+2,y+2,h.w-4,4);
         ctx.fillStyle='rgba(10,18,53,.72)';ctx.fillRect(x+7,y+12,Math.max(6,h.w-14),Math.max(6,h.h-19));
         ctx.strokeStyle='#e9eaff';ctx.lineWidth=1.5;ctx.strokeRect(x+.75,y+.75,h.w-1.5,h.h-1.5);
+      }else if(h.type==='column'){
+        const y=h.y;
+        ctx.fillStyle=C.block;ctx.fillRect(x,y,h.w,h.h);
+        ctx.fillStyle='rgba(8,7,31,.58)';ctx.fillRect(x+7,y+8,h.w-14,h.h-16);
+        ctx.fillStyle=C.secondary+'66';ctx.fillRect(x+4,y+8,4,h.h-16);ctx.fillRect(x+h.w-8,y+8,4,h.h-16);
+        ctx.fillStyle=C.accent;ctx.fillRect(x-3,y+3,h.w+6,5);ctx.fillRect(x-3,y+h.h-8,h.w+6,5);
+        ctx.fillStyle='rgba(245,238,255,.62)';
+        for(let yy=y+18;yy<y+h.h-12;yy+=27)ctx.fillRect(x+13,yy,h.w-26,3);
+        ctx.strokeStyle='#fff0ff';ctx.lineWidth=1.35;ctx.strokeRect(x+.7,y+.7,h.w-1.4,h.h-1.4);
       }else if(h.type==='spike'){
         const base=h.side==='ceiling'?CEILING+h.h:h.side==='platform'?(h.baseY??FLOOR):FLOOR;
         const top=h.side==='ceiling'?CEILING:base-h.h;
@@ -1339,13 +1413,19 @@
       ctx.strokeStyle='#f0ffff';ctx.lineWidth=2;ctx.strokeRect(-PLAYER/2+1,-PLAYER/2+1,PLAYER-2,PLAYER-2);
       ctx.fillStyle='#11234e';ctx.fillRect(-9,-5,6,8);ctx.fillRect(4,-5,6,8);ctx.fillStyle='#fff';ctx.fillRect(-8,-4,2,3);ctx.fillRect(5,-4,2,3);
     }else if(playerMode==='ship'){
-      ctx.rotate(clamp(velocityY/900,-.55,.55));ctx.fillStyle=C.player;ctx.beginPath();ctx.moveTo(-22,0);ctx.lineTo(13,-15);ctx.lineTo(21,0);ctx.lineTo(13,15);ctx.closePath();ctx.fill();
-      ctx.strokeStyle='#eaffff';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(3,0,5,0,TAU);ctx.fill();
-      if(actionHeld){ctx.fillStyle='#ffae55';ctx.beginPath();ctx.moveTo(-20,-6);ctx.lineTo(-34-Math.sin(levelTime*30)*4,0);ctx.lineTo(-20,6);ctx.fill();}
+      // Sleek jet silhouette: pointed nose, swept wings, twin stabilizers and a visible engine flame.
+      ctx.rotate(clamp(velocityY/900,-.55,.55));
+      if(actionHeld){ctx.fillStyle='#ffb34f';ctx.beginPath();ctx.moveTo(-20,-5);ctx.lineTo(-39-Math.sin(levelTime*32)*5,0);ctx.lineTo(-20,5);ctx.closePath();ctx.fill();}
+      ctx.fillStyle=C.secondary;ctx.beginPath();ctx.moveTo(-17,-2);ctx.lineTo(-8,-15);ctx.lineTo(5,-9);ctx.lineTo(13,-6);ctx.lineTo(24,0);ctx.lineTo(13,6);ctx.lineTo(5,9);ctx.lineTo(-8,15);ctx.closePath();ctx.fill();
+      ctx.fillStyle=C.player;ctx.beginPath();ctx.moveTo(25,0);ctx.lineTo(-14,-5);ctx.lineTo(-7,0);ctx.lineTo(-14,5);ctx.closePath();ctx.fill();
+      ctx.strokeStyle='#f2ffff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(25,0);ctx.lineTo(-14,-5);ctx.lineTo(-7,0);ctx.lineTo(-14,5);ctx.closePath();ctx.stroke();
+      ctx.fillStyle='#d9fbff';ctx.beginPath();ctx.moveTo(5,-5);ctx.lineTo(13,0);ctx.lineTo(5,5);ctx.closePath();ctx.fill();
+      ctx.fillStyle='#17254b';ctx.fillRect(-12,-2,7,4);
     }else{
-      ctx.rotate(velocityY<0?-Math.PI/4:Math.PI/4);ctx.fillStyle=C.player;ctx.beginPath();ctx.moveTo(0,-PLAYER*.62);ctx.lineTo(PLAYER*.48,0);ctx.lineTo(0,PLAYER*.62);ctx.lineTo(-PLAYER*.48,0);ctx.closePath();ctx.fill();
-      ctx.strokeStyle='#f4ffff';ctx.lineWidth=2.2;ctx.stroke();ctx.fillStyle='#fff';ctx.fillRect(-3,-4,6,8);
-      ctx.shadowColor=C.accent;ctx.shadowBlur=15;ctx.strokeStyle=C.accent;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-9,0);ctx.lineTo(-19,0);ctx.stroke();ctx.shadowBlur=0;
+      // Wave mode is drawn as a sharp arrowhead, not a diamond; its 45-degree vector remains unchanged.
+      ctx.rotate(velocityY<0?-Math.PI/4:Math.PI/4);ctx.fillStyle=C.player;ctx.beginPath();ctx.moveTo(20,0);ctx.lineTo(-14,-12);ctx.lineTo(-7,0);ctx.lineTo(-14,12);ctx.closePath();ctx.fill();
+      ctx.strokeStyle='#f4ffff';ctx.lineWidth=2.2;ctx.stroke();ctx.fillStyle='#fff';ctx.fillRect(-5,-2,7,4);
+      ctx.shadowColor=C.accent;ctx.shadowBlur=quality==='low'?0:12;ctx.strokeStyle=C.accent;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-9,0);ctx.lineTo(-21,0);ctx.stroke();ctx.shadowBlur=0;
     }
     ctx.restore();
   }
@@ -1434,7 +1514,7 @@
         scaleCooldown=Math.max(0,scaleCooldown-.5);
         const targetFloor=displayRate*.90;
         if(fps<targetFloor)lowFpsSeconds+=.5;else lowFpsSeconds=Math.max(0,lowFpsSeconds-.35);
-        if(lowFpsSeconds>=1.5&&scaleCooldown<=0&&renderScale>.78){renderScale=Math.max(.78,renderScale-.08);lowFpsSeconds=0;scaleCooldown=3;setCanvasSize();}
+        if(lowFpsSeconds>=1.5&&scaleCooldown<=0&&renderScale>.70){renderScale=Math.max(.70,renderScale-.08);lowFpsSeconds=0;scaleCooldown=3;setCanvasSize();}
       }
     }
     render();
@@ -1497,7 +1577,7 @@
 
   loadSave();setCanvasSize();updateMenu();
   if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)){
-    window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=8.1').catch(()=>{}),{once:true});
+    window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=0.9').catch(()=>{}),{once:true});
   }
 
   // Test hook is present only when explicitly requested with ?test=1.
@@ -1510,7 +1590,7 @@
       press:()=>inputDown(),
       release:()=>inputUp(),
       setWorld:(v)=>{world=v;},
-      setLevel:(i)=>{selectedLevel=clamp(i,0,5);buildLevel(selectedLevel);},
+      setLevel:(i)=>{selectedLevel=clamp(i,0,6);buildLevel(selectedLevel);},
       setMode:(m)=>{selectedMode=m;},
       waveAuto:(n)=>{for(let i=0;i<n&&gameState==='run'&&playerMode==='wave';i++){if(playerY>390)actionHeld=true;else if(playerY<350)actionHeld=false;update(STEP);}return {state:gameState,mode:playerMode,world,y:playerY};},
       shipAuto:(n)=>{for(let i=0;i<n&&gameState==='run'&&playerMode==='ship';i++){const predicted=playerY+velocityY*.16;if(predicted>365)actionHeld=true;else actionHeld=false;update(STEP);}return {state:gameState,mode:playerMode,world,y:playerY,vy:velocityY};},

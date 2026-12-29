@@ -1,9 +1,9 @@
 'use strict';
-const CACHE='neon-overdrive-x-v8.1';
+const CACHE='neon-overdrive-x-v0.9';
 const CORE=[
- './','./index.html','./game.js?v=8.1','./manifest.webmanifest?v=8.1',
+ './','./index.html','./game.js?v=0.9','./manifest.webmanifest?v=0.9',
  './icon-180.png','./icon-192.png','./icon-512.png',
- './stereo_madness_x.mp3','./dry_out_x.mp3','./cant_let_go_x.mp3','./jumper_x.mp3','./fingerdash_x.mp3','./platform_zero_x.mp3'
+ './stereo_madness_x.mp3','./dry_out_x.mp3','./cant_let_go_x.mp3','./jumper_x.mp3','./fingerdash_x.mp3','./platform_zero_x.mp3','./pulse_tower_x.mp3'
 ];
 self.addEventListener('install',event=>{
  event.waitUntil((async()=>{

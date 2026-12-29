@@ -1,8 +1,8 @@
 {
   "name": "NEON OVERDRIVE X",
   "short_name": "NEON OVERDRIVE X",
-  "description": "Seven original rhythm-platformer levels, including PULSE TOWER with columns, platforms, ship and wave sections.",
-  "start_url": "./?v=0.9.2",
+  "description": "Eight selectable levels, an automatic practice checkpoint system and a user level creator.",
+  "start_url": "./?v=1.0-r2",
   "scope": "./",
   "display": "standalone",
   "display_override": [

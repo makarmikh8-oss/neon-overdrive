@@ -89,6 +89,24 @@
       zones:[{x:0,m:1},{x:8500,m:1.04},{x:17400,m:1.08},{x:26300,m:1.12},{x:33100,m:1.08}], lyrics:[]
     }
   ];
+  const CUSTOM_LEVEL_INDEX = 7;
+  LEVELS.push({
+    name:'MY LEVEL', label:'MY LEVEL', difficulty:'CUSTOM', genre:'PLAYER BUILT',
+    bpm:150, offset:0, baseSpeed:420, length:16000, gravity:2180, jump:835, theme:'columns',
+    waveSpeed:535, portals:[], music:'pulse_tower_x.mp3',
+    colors:{bg1:'#071326',bg2:'#17264c',grid:'#3f648e',accent:'#72f5ff',secondary:'#a77bff',hazard:'#ff648e',block:'#3555a0',player:'#a8ff35'},
+    zones:[{x:0,m:1}], lyrics:[]
+  });
+
+  let customLevelData = {version:1,name:'MY LEVEL',length:16000,baseSpeed:420,bpm:150,objects:[]};
+  let practiceCheckpoints = Array.from({length:LEVELS.length},()=>[]);
+  let creatorTool = 'block';
+  let creatorCameraX = 0;
+  let creatorPreviousLevel = 0;
+  let creatorCursor = {x:480,y:420,active:false};
+  let creatorUndoStack = [];
+  let creatorSpeedValue = 1.2;
+  let creatorSizeScale = 1;
 
   let selectedLevel = 0;
   let selectedMode = 'classic'; // classic | practice | endless
@@ -117,8 +135,8 @@
   let nextEndlessX = 0;
   let checkpointWorld = 0;
   let distanceBest = 0;
-  let best = [0,0,0,0,0,0,0];
-  let completed = [false,false,false,false,false,false,false];
+  let best = [0,0,0,0,0,0,0,0];
+  let completed = [false,false,false,false,false,false,false,false];
   let progress = 0;
   let hudTimer = 0;
   let toastTimer = 0;
@@ -171,6 +189,7 @@
   let shipAssistUntil = 0;
   let waveSpeed = 560;
   let lastPointerTime = 0;
+  let practiceRespawnTimer = null;
 
   const hazards = [];
   const orbs = [];
@@ -191,13 +210,49 @@
   // This guard also cleans up any stale audio nodes left by an older cached page.
   const paletteParticle = ['#5ef6ff','#a97aff','#ff64d4','#d6fdff','#ffe56b'];
 
+  function sanitizeCustomLevel(raw) {
+    const source=raw&&typeof raw==='object'?raw:{};
+    const allowed=new Set(['block','column','platform','spike','saw','orb','pad','portal','speed','pit']);
+    const num=(v,d,min,max)=>clamp(Number.isFinite(Number(v))?Number(v):d,min,max);
+    const objects=[];
+    for(const item of Array.isArray(source.objects)?source.objects.slice(0,600):[]){
+      if(!item||!allowed.has(item.type))continue;
+      const o={type:item.type,x:num(item.x,0,0,60000)};
+      if(item.type==='block'||item.type==='column'||item.type==='platform'){
+        o.y=num(item.y,FLOOR-100,CEILING,FLOOR-30);o.w=num(item.w,80,28,420);o.h=num(item.h,80,18,520);
+      }else if(item.type==='spike'){
+        o.w=num(item.w,38,22,100);o.h=num(item.h,43,18,110);o.side=['floor','ceiling','platform'].includes(item.side)?item.side:'floor';
+        if(o.side==='platform')o.baseY=num(item.baseY,FLOOR,CEILING+20,FLOOR);
+      }else if(item.type==='saw'){o.y=num(item.y,420,CEILING+25,FLOOR-25);o.r=num(item.r,26,12,48);}
+      else if(item.type==='orb'){o.y=num(item.y,390,CEILING+25,FLOOR-30);}
+      else if(item.type==='portal'){o.mode=['cube','ship','wave'].includes(item.mode)?item.mode:'cube';}
+      else if(item.type==='speed'){o.m=num(item.m,1.2,.65,1.8);}
+      else if(item.type==='pit'){o.w=num(item.w,260,100,1800);}
+      else if(item.type==='pad'){/* launch pad uses its x coordinate only */}
+      objects.push(o);
+    }
+    return {version:1,name:String(source.name||'MY LEVEL').slice(0,26),length:num(source.length,16000,6000,60000),baseSpeed:num(source.baseSpeed,420,250,650),bpm:num(source.bpm,150,80,220),objects};
+  }
+  function applyCustomLevelMetadata() {
+    customLevelData=sanitizeCustomLevel(customLevelData);
+    const L=LEVELS[CUSTOM_LEVEL_INDEX];
+    L.name=customLevelData.name.toUpperCase();L.label=L.name;L.length=customLevelData.length;
+    L.baseSpeed=customLevelData.baseSpeed;L.bpm=customLevelData.bpm;
+    L.portals=customLevelData.objects.filter(o=>o.type==='portal').map(o=>({x:o.x,mode:o.mode,grace:o.mode==='ship'?600:0})).sort((a,b)=>a.x-b.x);
+    L.zones=[{x:0,m:1},...customLevelData.objects.filter(o=>o.type==='speed').map(o=>({x:o.x,m:o.m}))].sort((a,b)=>a.x-b.x);
+  }
   function loadSave() {
     try {
       const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('neon-overdrive-v5-save');
       const data = JSON.parse(saved || 'null');
       if (!data) return;
-      if (Array.isArray(data.best)) { best = [0,0,0,0,0,0,0]; data.best.slice(0,7).forEach((v,i)=>best[i]=clamp(Number(v)||0,0,100)); }
-      if (Array.isArray(data.completed)) { completed = [false,false,false,false,false,false,false]; data.completed.slice(0,7).forEach((v,i)=>completed[i]=!!v); }
+      if (Array.isArray(data.best)) { best = Array.from({length:LEVELS.length},(_,i)=>clamp(Number(data.best[i])||0,0,100)); }
+      if (Array.isArray(data.completed)) { completed = Array.from({length:LEVELS.length},(_,i)=>!!data.completed[i]); }
+      if (data.customLevel && typeof data.customLevel==='object') customLevelData=sanitizeCustomLevel(data.customLevel);
+      if (Array.isArray(data.practiceCheckpoints)) {
+        practiceCheckpoints=Array.from({length:LEVELS.length},(_,i)=>Array.isArray(data.practiceCheckpoints[i])?data.practiceCheckpoints[i].slice(-100).map(cp=>({world:Math.max(0,Number(cp.world)||0),y:clamp(Number(cp.y)||FLOOR-PLAYER,CEILING,FLOOR-PLAYER),progress:clamp(Number(cp.progress)||0,0,100),mode:'cube',time:Math.max(0,Number(cp.time)||0)})):[]);
+      }
+      applyCustomLevelMetadata();
       distanceBest = Math.max(0,Number(data.distanceBest)||0);
       musicOn = data.music !== false;
       sfxOn = data.sfx !== false;
@@ -205,7 +260,7 @@
     } catch (_) { /* storage may be unavailable */ }
   }
   function save() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({best,completed,distanceBest,music:musicOn,sfx:sfxOn,quality})); }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({best,completed,distanceBest,music:musicOn,sfx:sfxOn,quality,customLevel:customLevelData,practiceCheckpoints})); }
     catch (_) { /* gameplay remains available without storage */ }
     updateLevelCards();
   }
@@ -215,6 +270,8 @@
       if (span) span.textContent = best[i] + '%';
       el.classList.toggle('selected',i===selectedLevel);
     });
+    const customName=$('customLevelCardName');if(customName)customName.textContent=customLevelData.name.toUpperCase();
+    const customDetail=$('customLevelCardDetail');if(customDetail)customDetail.textContent=customLevelData.objects.length+' OBJECTS · '+Math.round(customLevelData.length/1000)+'K';
   }
   function toast(message) {
     const el = $('toast');
@@ -228,15 +285,19 @@
     document.querySelectorAll('.mode-card').forEach(el => el.classList.toggle('selected',el.dataset.mode===selectedMode));
     const record=$('endlessRecord');
     if(record){record.style.display=selectedMode==='endless'?'block':'none';record.textContent='BEST DISTANCE · '+distanceBest.toLocaleString('ru-RU')+' m';}
-    const hint=$('modeHint');if(hint)hint.textContent=selectedMode==='rush'?'RUSH · СКОРОСТЬ +18%':selectedMode==='practice'?'PRACTICE · CHECKPOINTS':selectedMode==='endless'?'ENDLESS · БЕСКОНЕЧНАЯ ТРАССА':'CLASSIC · ПОЛНОЕ ПРОХОЖДЕНИЕ';
+    const hint=$('modeHint');if(hint)hint.textContent=selectedMode==='rush'?'RUSH · СКОРОСТЬ +18%':selectedMode==='practice'?'PRACTICE · CHECKPOINT ПОСЛЕ КАЖДОГО ПРИЗЕМЛЕНИЯ':selectedMode==='endless'?'ENDLESS · БЕСКОНЕЧНАЯ ТРАССА':'CLASSIC · ПОЛНОЕ ПРОХОЖДЕНИЕ';
+    updateCheckpointPanel();
   }
   function setState(next) {
     gameState = next;
     const running = next === 'run';
-    $('screen').classList.toggle('hidden',running);
+    const editing = next === 'editor';
+    $('screen').classList.toggle('hidden',running||editing);
     $('hud').classList.toggle('show',running || next==='pause');
     $('pauseBtn').style.display = running || next==='pause' ? 'grid' : 'none';
-    $('menuBtn').style.display = next==='menu' ? 'none' : 'inline-block';
+    $('menuBtn').style.display = next==='menu' || editing ? 'none' : 'inline-block';
+    $('topbar').style.display = editing ? 'none' : 'flex';
+    $('creatorUI').classList.toggle('show',editing);
   }
 
   function updateMenu() {
@@ -258,14 +319,19 @@
       subtitle.textContent = 'Игра на паузе. Продолжай с того же места.';
       $('playBtn').textContent = 'ПРОДОЛЖИТЬ ▶';
     } else {
-      $('menuEyebrow').textContent = 'SEVEN ORIGINAL RHYTHM WORLDS';
+      $('menuEyebrow').textContent = 'EIGHT PLAYABLE LEVELS · BUILD YOUR OWN';
       title.innerHTML = 'NEON <span>OVERDRIVE X</span>';
-      subtitle.textContent = 'PULSE TOWER: блоки для прыжков, колонны, узкие коридоры, самолёт и сложная волна-стрелка.';
-      $('playBtn').textContent = 'ИГРАТЬ ▶';
+      subtitle.textContent = 'Восемь уровней, практика с чекпоинтами и редактор собственных трасс. Собирай препятствия и делись картами с друзьями.';
+      $('playBtn').textContent = selectedMode==='practice'&&checkpointList().length ? 'ПРОДОЛЖИТЬ С ЧЕКПОИНТА ↻' : 'ИГРАТЬ ▶';
+      if(selectedMode==='practice'&&checkpointList().length)subtitle.textContent='Практика: после каждого приземления создаётся чекпоинт. При смерти автоматическое возрождение с последней точки.';
     }
     const menuChoice = gameState==='menu' || gameState==='won';
     $('levelGrid').style.display = menuChoice ? 'grid' : 'none';
     $('modeGrid').style.display = menuChoice ? 'grid' : 'none';
+    $('levelSectionLabel').style.display = menuChoice ? 'block' : 'none';
+    $('modeSectionLabel').style.display = menuChoice ? 'block' : 'none';
+    $('creatorLaunchBtn').style.display = menuChoice ? 'inline-flex' : 'none';
+    updateCheckpointPanel();
     $('musicBtn').textContent = musicOn ? '♫ МУЗЫКА: ВКЛ.' : '♫ МУЗЫКА: ВЫКЛ.';
     $('sfxBtn').textContent = sfxOn ? '◈ ЭФФЕКТЫ: ВКЛ.' : '◈ ЭФФЕКТЫ: ВЫКЛ.';
     $('qualityBtn').textContent = quality==='auto' ? '✦ ГРАФИКА: AUTO' : quality==='low' ? '✧ ГРАФИКА: LOW' : '✦ ГРАФИКА: HIGH';
@@ -507,7 +573,7 @@
       addSpike(30900,3); addSaw(31550,530,29,25); addSpike(32200,3); addBlock(33000,94); addSpike(33600,3);
     }
     // LEVEL 07 — PULSE TOWER REBUILD: a block-first route inspired by the supplied Jumper footage.
-    else {
+    else if(index===6) {
       // OPENING: floor pillars, overhead teeth, suspended blocks and a clear first jump cue.
       addSpike(650,2); addColumn(1260,FLOOR-100,100,58); addOrb(1395,405);
       addSpike(1770,2); addColumn(2240,CEILING,98,66);
@@ -589,6 +655,27 @@
       addPlatformSpike(D[4].x+62,1,D[4].y,4,.78);
       addOrb(D[2].x+55,D[2].y-105); addOrb(D[6].x+52,D[6].y-100);
       addSpike(38120,2); addColumn(38520,CEILING,86,62); addSaw(38900,510,25,18); addSpike(39250,3);
+    }
+    // LEVEL 08 — MY LEVEL: player-authored objects are compiled into the same collision arrays.
+    else if(index===CUSTOM_LEVEL_INDEX) {
+      const portals=[],zones=[{x:0,m:1}];
+      for(const o of customLevelData.objects){
+        if(o.type==='block')addBlock(o.x,o.h,o.w,o.y);
+        else if(o.type==='column')addColumn(o.x,o.y,o.h,o.w);
+        else if(o.type==='platform')addPlatform(o.x,o.y,o.w,o.h);
+        else if(o.type==='spike')hazards.push({type:'spike',x:o.x,w:o.w||38,h:o.h||43,side:o.side||'floor',baseY:o.baseY});
+        else if(o.type==='saw')addSaw(o.x,o.y,o.r||26,0);
+        else if(o.type==='orb')addOrb(o.x,o.y);
+        else if(o.type==='pad')addPad(o.x);
+        else if(o.type==='pit')addFloorGap(o.x,o.w);
+        else if(o.type==='portal')portals.push({x:o.x,mode:o.mode,grace:o.mode==='ship'?600:0});
+        else if(o.type==='speed')zones.push({x:o.x,m:o.m});
+      }
+      L.portals=portals.sort((a,b)=>a.x-b.x);
+      L.zones=zones.sort((a,b)=>a.x-b.x);
+      L.length=customLevelData.length;
+      L.baseSpeed=customLevelData.baseSpeed;
+      L.bpm=customLevelData.bpm;
     }
     hazards.sort((a,b)=>a.x-b.x); orbs.sort((a,b)=>a.x-b.x); pads.sort((a,b)=>a.x-b.x);
     platforms.sort((a,b)=>a.x-b.x); floorGaps.sort((a,b)=>a.x-b.x);
@@ -1017,7 +1104,9 @@
       if(h.x+h.w<px-5)continue;
       if(h.type==='block'||h.type==='column'){
         const hy=h.y===null?FLOOR-h.h:h.y;
-        if(right>h.x+4 && px<h.x+h.w-4 && py+ph>hy+4 && py<hy+h.h-4)return true;
+        const overlapX=right>h.x+4 && px<h.x+h.w-4;
+        const overlapY=py+ph>hy+5 && py<hy+h.h-4;
+        if(overlapX&&overlapY)return true;
       }else if(h.type==='spike'){
         const left=Math.max(px+3,h.x+3),rgt=Math.min(right-3,h.x+h.w-3);
         if(rgt<=left)continue;
@@ -1045,11 +1134,19 @@
     let landingY=Infinity;
     // The main floor remains the normal surface on all five original levels.
     if(floorSolidAt(center)&&bottom>=FLOOR&&bottom<=FLOOR+76&&previousBottom<=FLOOR+76)landingY=FLOOR;
-    // Only nearby sorted platforms are examined; the other levels have an empty platform list.
+    // Landable tops include both dedicated platforms and solid block/column hazards.
+    // Their sides and undersides remain lethal; only a descending top contact is a landing.
     for(let i=platformStart;i<platforms.length;i++){
       const p=platforms[i];if(p.x>right+4)break;if(p.x+p.w<left-4)continue;
       const overlaps=right>p.x+2&&left<p.x+p.w-2;
-      if(overlaps&&velocityY>=0&&previousBottom<=p.y+5&&bottom>=p.y-1&&p.y<landingY)landingY=p.y;
+      if(overlaps&&velocityY>=0&&previousBottom<=p.y+6&&bottom>=p.y-2&&p.y<landingY)landingY=p.y;
+    }
+    for(let i=hazardStart;i<hazards.length;i++){
+      const h=hazards[i];if(h.x>right+4)break;if(h.x+h.w<left-4)continue;
+      if(h.type!=='block'&&h.type!=='column')continue;
+      const top=h.type==='block'?(h.y===null?FLOOR-h.h:h.y):h.y;
+      const overlaps=right>h.x+2&&left<h.x+h.w-2;
+      if(overlaps&&velocityY>=0&&previousBottom<=top+6&&bottom>=top-2&&top<landingY)landingY=top;
     }
     if(landingY!==Infinity){
       playerY=landingY-PLAYER;velocityY=0;grounded=true;return true;
@@ -1087,17 +1184,51 @@
       toast('SPEED UP  ×'+gameSpeed.toFixed(2));
     }
   }
-  function updateCheckpoint() {
-    if(selectedMode!=='practice')return;
-    const L=LEVELS[selectedLevel];
-    const progressWorld=Math.floor(((world+playerX)/L.length)*5)*L.length/5;
-    const cameraCheckpoint=Math.max(0,progressWorld-playerX);
-    if(progressWorld>=L.length*.2 && cameraCheckpoint>checkpointWorld+1 && progressWorld<L.length){
-      checkpointWorld=cameraCheckpoint;
-      toast('CHECKPOINT · '+Math.floor(progressWorld/L.length*100)+'%');
-      emit(playerX+PLAYER/2,FLOOR-80,1,8,.65);
+  function checkpointList(level=selectedLevel) {
+    return practiceCheckpoints[level] || (practiceCheckpoints[level]=[]);
+  }
+  function syncCheckpointState() {
+    const list=checkpointList();
+    const latest=list.length?list[list.length-1]:null;
+    checkpointWorld=latest?latest.world:0;
+    return latest;
+  }
+  function saveLandingCheckpoint() {
+    if(selectedMode!=='practice'||playerMode!=='cube'||!grounded)return;
+    const list=checkpointList();
+    const cp={world:Math.round(world),y:Math.round(playerY),progress:Math.floor(clamp((world+playerX)/LEVELS[selectedLevel].length*100,0,100)),mode:'cube',time:levelTime};
+    const last=list[list.length-1];
+    if(last && Math.abs(last.world-cp.world)<24 && Math.abs(last.y-cp.y)<4)return;
+    list.push(cp);
+    if(list.length>100)list.shift();
+    checkpointWorld=cp.world;
+    save();
+    toast('AUTO CHECKPOINT · '+cp.progress+'%');
+    emit(playerX+PLAYER/2,playerY+PLAYER+5,1,7,.55);
+  }
+  function updateCheckpointPanel() {
+    const panel=$('checkpointPanel'),listEl=$('checkpointList');
+    if(!panel||!listEl)return;
+    const list=checkpointList();
+    const visible=selectedMode==='practice' && list.length>0 && gameState!=='run' && gameState!=='editor';
+    panel.style.display=visible?'block':'none';
+    if(!visible)return;
+    $('checkpointCount').textContent=list.length+' CHECKPOINT'+(list.length===1?'':'S');
+    listEl.innerHTML='';
+    for(let i=list.length-1;i>=0;i--){
+      const cp=list[i],row=document.createElement('div');row.className='checkpoint-row';
+      const label=document.createElement('span');label.textContent=(i===list.length-1?'ПОСЛЕДНИЙ · ':'')+cp.progress+'%';
+      const del=document.createElement('button');del.type='button';del.className='checkpoint-delete';del.dataset.deleteCheckpoint=String(i);del.textContent='УДАЛИТЬ';
+      row.append(label,del);listEl.append(row);
     }
   }
+  function deleteCheckpoint(index) {
+    const list=checkpointList();
+    if(index<0||index>=list.length)return;
+    list.splice(index,1);syncCheckpointState();save();updateCheckpointPanel();
+    toast('CHECKPOINT УДАЛЁН');
+  }
+
   function addEndlessBatch() {
     const x=nextEndlessX;
     endlessSeed=(endlessSeed*1664525+1013904223)>>>0;
@@ -1114,10 +1245,17 @@
   function killPlayer() {
     if(gameState!=='run')return;
     inputUp();shake=7;sfx('death');stopMusic(false);
+    if(practiceRespawnTimer){clearTimeout(practiceRespawnTimer);practiceRespawnTimer=null;}
     progress=Math.floor(clamp((world+playerX)/LEVELS[selectedLevel].length*100,0,100));
     if(selectedMode==='endless')distanceBest=Math.max(distanceBest,Math.floor(world/100));
     else best[selectedLevel]=Math.max(best[selectedLevel],progress);
     save();setState('dead');updateMenu();
+    if(selectedMode==='practice'&&checkpointList().length){
+      practiceRespawnTimer=setTimeout(()=>{
+        practiceRespawnTimer=null;
+        if(gameState==='dead'&&selectedMode==='practice'&&checkpointList().length)resetRun(true);
+      },420);
+    }
   }
   function winLevel() {
     if(gameState!=='run')return;
@@ -1175,6 +1313,7 @@
       velocityY += L.gravity*dt;
       playerY += velocityY*dt;
       const landed=resolveCubeSurfaces(previousBottom)&&!wasGrounded;
+      if(landed)saveLandingCheckpoint();
       if(actionHeld&&landed&&jumpLock<=0)jump(true);
       if(playerY>H+55){killPlayer();return;}
       const px=world+playerX+PLAYER/2;
@@ -1207,7 +1346,6 @@
 
     if(checkCollision()){killPlayer();return;}
     prunePastObjects();
-    updateCheckpoint();
     progress=Math.floor(clamp((world+playerX)/L.length*100,0,100));
     if(selectedMode==='endless'){
       while(world+logicalW+1100>nextEndlessX)addEndlessBatch();
@@ -1449,6 +1587,14 @@
       ctx.beginPath();ctx.ellipse(0,0,24,66,0,0,TAU);ctx.stroke();ctx.shadowBlur=0;ctx.strokeStyle='#efffff';ctx.lineWidth=2;
       ctx.beginPath();ctx.ellipse(0,0,13,51,0,0,TAU);ctx.stroke();ctx.restore();
     }
+    if(selectedLevel===CUSTOM_LEVEL_INDEX){
+      for(let i=1;i<L.zones.length;i++){
+        const z=L.zones[i],x=z.x-world;if(x<-65||x>logicalW+65)continue;
+        ctx.save();ctx.translate(x,350);ctx.strokeStyle='#ffe27a';ctx.shadowColor='#ffd45c';ctx.shadowBlur=14;ctx.lineWidth=4;
+        ctx.beginPath();ctx.ellipse(0,0,19,58,0,0,TAU);ctx.stroke();ctx.shadowBlur=0;
+        ctx.fillStyle='#fff0ad';ctx.font='900 11px system-ui';ctx.textAlign='center';ctx.fillText('×'+z.m.toFixed(2),0,-72);ctx.restore();
+      }
+    }
   }
   function drawPlayer() {
     const C=LEVELS[selectedLevel].colors;
@@ -1528,10 +1674,130 @@
   }
   function render() {
     ctx.save();
-    if(shake>0&&quality!=='low')ctx.translate(Math.sin(levelTime*71)*shake,Math.cos(levelTime*67)*shake);
-    drawBackground();drawFloor();drawPlatforms();drawHazards();drawObjects();drawPlayer();drawParticles();drawFps();ctx.restore();
+    if(shake>0&&quality!=='low'&&gameState!=='editor')ctx.translate(Math.sin(levelTime*71)*shake,Math.cos(levelTime*67)*shake);
+    drawBackground();drawFloor();drawPlatforms();drawHazards();drawObjects();
+    if(gameState==='editor')drawEditorOverlay();else drawPlayer();
+    drawParticles();drawFps();ctx.restore();
   }
 
+  function pushCreatorUndo() {
+    creatorUndoStack.push(JSON.stringify(customLevelData));
+    if(creatorUndoStack.length>60)creatorUndoStack.shift();
+  }
+  function rebuildCustomEditorScene() {
+    applyCustomLevelMetadata();buildLevel(CUSTOM_LEVEL_INDEX);world=creatorCameraX;levelTime=0;
+  }
+  function saveCustomLevel(invalidateCheckpoints=true) {
+    customLevelData=sanitizeCustomLevel(customLevelData);applyCustomLevelMetadata();
+    // Geometry edits invalidate saved landing positions. Metadata-only edits do not.
+    if(invalidateCheckpoints){practiceCheckpoints[CUSTOM_LEVEL_INDEX]=[];syncCheckpointState();}
+    save();rebuildCustomEditorScene();toast('УРОВЕНЬ СОХРАНЁН · '+customLevelData.objects.length+' ОБЪЕКТОВ');
+  }
+  function openCreator() {
+    creatorPreviousLevel=selectedLevel;selectedLevel=CUSTOM_LEVEL_INDEX;creatorCameraX=0;world=0;
+    creatorCursor.active=false;creatorUndoStack.length=0;applyCustomLevelMetadata();buildLevel(CUSTOM_LEVEL_INDEX);
+    setState('editor');updateCreatorTools();
+  }
+  function closeCreator() {
+    selectedLevel=creatorPreviousLevel;world=0;buildBackground();setState('menu');updateMenu();
+  }
+  function updateCreatorTools() {
+    document.querySelectorAll('.creator-tool').forEach(btn=>btn.classList.toggle('selected',btn.dataset.tool===creatorTool));
+    const label=$('creatorToolLabel');if(label)label.textContent='ИНСТРУМЕНТ: '+creatorTool.toUpperCase();
+    const count=$('creatorObjectCount');if(count)count.textContent=customLevelData.objects.length+' ОБЪЕКТОВ';
+    const length=$('creatorLengthLabel');if(length)length.textContent=Math.round(customLevelData.length/1000)+'K';
+    const syncSelect=(el,value,label)=>{if(!el)return;const v=String(value);if(!Array.from(el.options).some(o=>o.value===v)){const opt=document.createElement('option');opt.value=v;opt.textContent=label+' '+v;el.append(opt);}el.value=v;};
+    syncSelect($('creatorBaseSpeed'),customLevelData.baseSpeed,'БАЗА');
+    syncSelect($('creatorBpm'),customLevelData.bpm,'BPM');
+    const name=$('creatorName');if(name&&document.activeElement!==name)name.value=customLevelData.name;
+  }
+  function snapGrid(v){return Math.round(v/40)*40;}
+  function nearestEditorSurface(x,y) {
+    let bestSurface=null,bestDist=58;
+    for(const o of customLevelData.objects){
+      if(!['block','column','platform'].includes(o.type)||x<o.x-4||x>o.x+o.w+4)continue;
+      const d=Math.abs(y-o.y);if(d<bestDist){bestDist=d;bestSurface=o.y;}
+    }
+    return bestSurface;
+  }
+  function pushCreatorObject(obj) {
+    pushCreatorUndo();customLevelData.objects.push(obj);
+    const objectReach=obj.x+Math.max(Number(obj.w)||0,(Number(obj.r)||0)*2,240)+700;
+    if(objectReach>customLevelData.length)customLevelData.length=Math.min(60000,snapGrid(objectReach+900));
+    saveCustomLevel();updateCreatorTools();
+  }
+  function editorPlaceAt(e) {
+    const rect=canvas.getBoundingClientRect();
+    const sx=clamp((e.clientX-rect.left)/rect.width*logicalW,0,logicalW);
+    const sy=clamp((e.clientY-rect.top)/rect.height*H,CEILING,FLOOR);
+    creatorCursor={x:sx,y:sy,active:true};
+    const x=Math.max(0,snapGrid(world+sx)),y=snapGrid(sy);
+    if(creatorTool==='erase'){
+      let hit=-1,dist=Infinity;
+      for(let i=0;i<customLevelData.objects.length;i++){
+        const o=customLevelData.objects[i];
+        const cx=o.x+(o.w||o.r*2||40)*.5;
+        const cy=o.type==='spike'?(o.side==='platform'?(o.baseY||FLOOR)-20:o.side==='ceiling'?CEILING+22:FLOOR-20):o.type==='portal'||o.type==='speed'?360:o.type==='pad'||o.type==='pit'?FLOOR-10:(o.y??FLOOR-PLAYER/2)+(o.h||0)*.5;
+        const d=Math.hypot(cx-x,cy-y);
+        if(d<dist&&d<105){dist=d;hit=i;}
+      }
+      if(hit>=0){pushCreatorUndo();customLevelData.objects.splice(hit,1);saveCustomLevel();updateCreatorTools();}
+      else toast('РЯДОМ НЕТ ОБЪЕКТА ДЛЯ УДАЛЕНИЯ');
+      return;
+    }
+    let o=null;
+    const size=creatorSizeScale;
+    if(creatorTool==='block'){
+      const dim=80*size;o={type:'block',x:Math.max(0,x-dim/2),y:clamp(y,CEILING+20,FLOOR-dim),w:dim,h:dim};
+    }else if(creatorTool==='column'){
+      const width=64*size,top=clamp(y,CEILING+10,FLOOR-90);o={type:'column',x:Math.max(0,x-width/2),y:top,w:width,h:FLOOR-top};
+    }else if(creatorTool==='platform'){
+      const width=200*size;o={type:'platform',x:Math.max(0,x-width/2),y:clamp(y,CEILING+30,FLOOR-35),w:width,h:26};
+    }else if(creatorTool==='spike'){
+      const width=38*size,height=43*size,surface=nearestEditorSurface(x,y);
+      if(surface!==null)o={type:'spike',x:Math.max(0,x-width/2),w:width,h:height,side:'platform',baseY:surface};
+      else if(y<230)o={type:'spike',x:Math.max(0,x-width/2),w:width,h:height,side:'ceiling'};
+      else o={type:'spike',x:Math.max(0,x-width/2),w:width,h:height,side:'floor'};
+    }else if(creatorTool==='saw')o={type:'saw',x:Math.max(0,x-26*size),y:clamp(y,CEILING+28,FLOOR-28),r:26*size};
+    else if(creatorTool==='orb')o={type:'orb',x,y:clamp(y,CEILING+28,FLOOR-28)};
+    else if(creatorTool==='pad')o={type:'pad',x:Math.max(0,x-21)};
+    else if(creatorTool==='ship'||creatorTool==='wave'||creatorTool==='cube')o={type:'portal',x,mode:creatorTool};
+    else if(creatorTool==='speed')o={type:'speed',x,m:creatorSpeedValue};
+    else if(creatorTool==='pit')o={type:'pit',x:Math.max(0,x),w:260*size};
+    if(o)pushCreatorObject(o);
+  }
+  function drawEditorOverlay() {
+    ctx.save();ctx.lineWidth=1;ctx.strokeStyle='rgba(134,210,255,.13)';
+    const grid=80,first=Math.floor(world/grid)*grid;
+    for(let gx=first;gx<world+logicalW+grid;gx+=grid){const sx=gx-world;ctx.beginPath();ctx.moveTo(sx,CEILING);ctx.lineTo(sx,FLOOR);ctx.stroke();}
+    for(let gy=CEILING;gy<=FLOOR;gy+=40){ctx.beginPath();ctx.moveTo(0,gy);ctx.lineTo(logicalW,gy);ctx.stroke();}
+    ctx.setLineDash([9,7]);ctx.strokeStyle='#8effbb';ctx.lineWidth=2;const endX=LEVELS[CUSTOM_LEVEL_INDEX].length-world;
+    if(endX>=0&&endX<=logicalW){ctx.beginPath();ctx.moveTo(endX,CEILING);ctx.lineTo(endX,FLOOR);ctx.stroke();}
+    ctx.setLineDash([]);
+    if(creatorCursor.active){ctx.strokeStyle='#fff';ctx.fillStyle='rgba(255,255,255,.08)';ctx.lineWidth=2;
+      const gx=snapGrid(world+creatorCursor.x)-world,gy=snapGrid(creatorCursor.y);
+      ctx.beginPath();ctx.arc(gx,gy,13,0,TAU);ctx.fill();ctx.stroke();
+      ctx.fillStyle='#eafaff';ctx.font='800 12px system-ui';ctx.textAlign='left';ctx.fillText(creatorTool.toUpperCase(),gx+18,gy-12);
+    }
+    ctx.fillStyle='#8effbb';ctx.font='900 12px system-ui';ctx.textAlign='left';ctx.fillText('START',18,CEILING+24);
+    ctx.restore();
+  }
+  function makeCreatorCode() {
+    const bytes=new TextEncoder().encode(JSON.stringify(sanitizeCustomLevel(customLevelData)));
+    let binary='';for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);
+    return 'NOX1.'+btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  }
+  function importCreatorCode() {
+    try{
+      const raw=$('creatorCode').value.trim().replace(/^NOX1\./,'').replace(/-/g,'+').replace(/_/g,'/');
+      if(!raw)throw new Error('empty');
+      const binary=atob(raw.padEnd(Math.ceil(raw.length/4)*4,'='));
+      const bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
+      const imported=sanitizeCustomLevel(JSON.parse(new TextDecoder().decode(bytes)));
+      if(!imported.objects.length)throw new Error('empty map');
+      pushCreatorUndo();customLevelData=imported;saveCustomLevel();updateCreatorTools();toast('КАРТА ИМПОРТИРОВАНА');
+    }catch(_){toast('НЕ УДАЛОСЬ ПРОЧИТАТЬ КОД УРОВНЯ');}
+  }
   function pauseGame() {
     if(gameState==='run'){
       inputUp();stopMusic(false);setState('pause');updateMenu();lastFrame=0;accumulator=0;
@@ -1540,14 +1806,17 @@
     }
   }
   function resetRun(fromCheckpoint=false) {
+    if(practiceRespawnTimer){clearTimeout(practiceRespawnTimer);practiceRespawnTimer=null;}
     const L=LEVELS[selectedLevel];
-    world=fromCheckpoint?checkpointWorld:0;levelTime=0;
-    if(!fromCheckpoint)checkpointWorld=0;
+    const checkpoint=fromCheckpoint?syncCheckpointState():null;
+    world=checkpoint?checkpoint.world:0;levelTime=0;
+    checkpointWorld=checkpoint?checkpoint.world:0;
+    if(selectedLevel===CUSTOM_LEVEL_INDEX)applyCustomLevelMetadata();
     buildLevel(selectedLevel);resetDynamicObjects();
     portalIndex=0;playerMode='cube';
     const px=world+playerX+PLAYER/2;
     while(portalIndex<L.portals.length && px>=L.portals[portalIndex].x){playerMode=L.portals[portalIndex].mode;portalIndex++;}
-    playerY=playerMode==='ship'?340:playerMode==='wave'?FLOOR*.5-PLAYER*.5:FLOOR-PLAYER;
+    playerY=checkpoint?checkpoint.y:(playerMode==='ship'?340:playerMode==='wave'?FLOOR*.5-PLAYER*.5:FLOOR-PLAYER);
     velocityY=0;grounded=playerMode==='cube';
     shipGraceUntil=0;shipAssistUntil=0;
     if(playerMode==='ship'){
@@ -1574,12 +1843,14 @@
     trailCount=1;nextEndlessX=L.length+420;endlessSeed=0x51f15e;
     beatCombo=0;beatText='';beatTextTimer=0;lastBeatIndex=-1;accumulator=0;lastFrame=0;
     setState('run');startMusic();updateHud();
+    progress=Math.floor(clamp((world+playerX)/L.length*100,0,100));
     if(fromCheckpoint)toast('CHECKPOINT · '+progress+'%');
   }
 
   function beginGame() {
     if(gameState==='pause'){pauseGame();return;}
-    if(gameState==='dead'&&selectedMode==='practice'&&checkpointWorld>0){resetRun(true);return;}
+    if(gameState==='dead'&&selectedMode==='practice'&&checkpointList().length){resetRun(true);return;}
+    if(gameState==='menu'&&selectedMode==='practice'&&checkpointList().length){resetRun(true);return;}
     resetRun(false);
   }
 
@@ -1626,19 +1897,60 @@
     try{if(document.fullscreenElement&&document.exitFullscreen)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else toast('Добавь игру на экран «Домой» для автономного режима');}
     catch(_){toast('iPhone: полноэкранный запуск доступен через «На экран Домой»');}
   });
+  $('creatorLaunchBtn').addEventListener('click',openCreator);
+  $('creatorExit').addEventListener('click',closeCreator);
+  $('creatorUndo').addEventListener('click',()=>{
+    if(!creatorUndoStack.length){toast('НЕТ ДЕЙСТВИЙ ДЛЯ ОТМЕНЫ');return;}
+    customLevelData=sanitizeCustomLevel(JSON.parse(creatorUndoStack.pop()));saveCustomLevel();updateCreatorTools();toast('ДЕЙСТВИЕ ОТМЕНЕНО');
+  });
+  $('creatorClear').addEventListener('click',()=>{
+    if(!customLevelData.objects.length){toast('КАРТА УЖЕ ПУСТАЯ');return;}
+    pushCreatorUndo();customLevelData.objects=[];saveCustomLevel();updateCreatorTools();
+  });
+  $('creatorSave').addEventListener('click',()=>saveCustomLevel(false));
+  $('creatorTest').addEventListener('click',()=>{
+    saveCustomLevel(false);selectedLevel=CUSTOM_LEVEL_INDEX;selectedMode='classic';resetRun(false);
+  });
+  $('creatorPanLeft').addEventListener('click',()=>{creatorCameraX=Math.max(0,creatorCameraX-640);world=creatorCameraX;});
+  $('creatorPanRight').addEventListener('click',()=>{creatorCameraX=Math.min(60000,creatorCameraX+640);world=creatorCameraX;});
+  $('creatorLengthMinus').addEventListener('click',()=>{customLevelData.length=Math.max(6000,customLevelData.length-2000);saveCustomLevel();updateCreatorTools();});
+  $('creatorLengthPlus').addEventListener('click',()=>{customLevelData.length=Math.min(60000,customLevelData.length+2000);saveCustomLevel();updateCreatorTools();});
+  $('creatorSpeed').addEventListener('change',e=>{creatorSpeedValue=clamp(Number(e.target.value)||1.2,.65,1.8);});
+  $('creatorBaseSpeed').addEventListener('change',e=>{customLevelData.baseSpeed=clamp(Number(e.target.value)||420,250,650);saveCustomLevel(false);updateCreatorTools();toast('БАЗОВАЯ СКОРОСТЬ · '+customLevelData.baseSpeed);});
+  $('creatorBpm').addEventListener('change',e=>{customLevelData.bpm=clamp(Number(e.target.value)||150,80,220);saveCustomLevel(false);updateCreatorTools();toast('ТЕМП · '+customLevelData.bpm+' BPM');});
+  $('creatorName').addEventListener('change',e=>{customLevelData.name=(e.target.value||'MY LEVEL').trim().slice(0,26)||'MY LEVEL';saveCustomLevel(false);updateCreatorTools();toast('НАЗВАНИЕ УРОВНЯ СОХРАНЕНО');});
+  $('creatorSize').addEventListener('change',e=>{creatorSizeScale=clamp(Number(e.target.value)||1,.65,1.5);});
+  document.querySelectorAll('.creator-tool').forEach(btn=>btn.addEventListener('click',()=>{creatorTool=btn.dataset.tool;updateCreatorTools();}));
+  $('creatorCopyCode').addEventListener('click',async()=>{
+    const code=makeCreatorCode();$('creatorCode').value=code;
+    try{await navigator.clipboard.writeText(code);toast('КОД СКОПИРОВАН · ОТПРАВЬ ДРУЗЬЯМ');}
+    catch(_){$('creatorCode').focus();$('creatorCode').select();toast('КОД ВЫДЕЛЕН · СКОПИРУЙ ВРУЧНУЮ');}
+  });
+  $('creatorImport').addEventListener('click',importCreatorCode);
+  $('checkpointList').addEventListener('click',e=>{
+    const btn=e.target.closest('[data-delete-checkpoint]');if(btn)deleteCheckpoint(Number(btn.dataset.deleteCheckpoint));
+  });
+  $('checkpointClearAll').addEventListener('click',()=>{
+    checkpointList().length=0;syncCheckpointState();save();updateCheckpointPanel();toast('ВСЕ ЧЕКПОИНТЫ УДАЛЕНЫ');
+  });
   document.querySelectorAll('.level-card').forEach(card=>card.addEventListener('click',()=>{
-    if(gameState!=='menu'&&gameState!=='won')return;selectedLevel=Number(card.dataset.level);buildBackground();updateMenu();
+    if(gameState!=='menu'&&gameState!=='won')return;selectedLevel=Number(card.dataset.level);syncCheckpointState();buildBackground();updateMenu();
   }));
   document.querySelectorAll('.mode-card').forEach(card=>card.addEventListener('click',()=>{
     if(gameState!=='menu'&&gameState!=='won')return;selectedMode=card.dataset.mode;updateModeCards();
-    toast(selectedMode==='classic'?'CLASSIC MODE':selectedMode==='practice'?'PRACTICE MODE':'ENDLESS MODE');
+    toast(selectedMode==='classic'?'CLASSIC MODE':selectedMode==='practice'?'PRACTICE MODE':selectedMode==='endless'?'ENDLESS MODE':'RUSH MODE');
   }));
 
   canvas.addEventListener('pointerdown',e=>{
+    if(gameState==='editor'){e.preventDefault();editorPlaceAt(e);return;}
     if(gameState!=='run')return;e.preventDefault();
     try{canvas.setPointerCapture(e.pointerId);}catch(_){}
     inputDown();
   },{passive:false});
+  canvas.addEventListener('pointermove',e=>{
+    if(gameState!=='editor')return;
+    const rect=canvas.getBoundingClientRect();creatorCursor={x:clamp((e.clientX-rect.left)/rect.width*logicalW,0,logicalW),y:clamp((e.clientY-rect.top)/rect.height*H,CEILING,FLOOR),active:true};
+  },{passive:true});
   canvas.addEventListener('pointerup',inputUp,{passive:true});
   canvas.addEventListener('pointercancel',inputUp,{passive:true});
   canvas.addEventListener('lostpointercapture',inputUp,{passive:true});
@@ -1663,23 +1975,35 @@
   document.addEventListener('pointerdown',unlockAudioContext,{capture:true,passive:true});
   document.addEventListener('touchstart',unlockAudioContext,{capture:true,passive:true});
 
-  loadSave();setCanvasSize();updateMenu();
+  loadSave();syncCheckpointState();setCanvasSize();updateMenu();
   if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)){
-    window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=0.9.2').catch(()=>{}),{once:true});
+    window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=1.0-r2').catch(()=>{}),{once:true});
   }
 
   // Test hook is present only when explicitly requested with ?test=1.
   if(new URLSearchParams(location.search).has('test')){
     window.__NEON_TEST__={
-      get:()=>({state:gameState,mode:playerMode,world,y:playerY,vy:velocityY,grounded,progress,level:selectedLevel,jumps:jumpCount,checkpoint:checkpointWorld,hazards:hazards.length,orbs:orbs.length,pads:pads.length,platforms:platforms.length,floorGaps:floorGaps.length,hazardStart,platformStart,floorGapStart,shipGraceUntil,shipAssistUntil,playerX,portalIndex,portals:LEVELS[selectedLevel].portals.map(p=>({...p})),speed:gameSpeed*modeSpeedFactor,trailSamples:trailCount,trailWorldSpan:trailCount>1?trail[0].x-trail[trailCount-1].x:0}),
+      get:()=>({state:gameState,mode:playerMode,world,y:playerY,vy:velocityY,grounded,progress,level:selectedLevel,jumps:jumpCount,checkpoint:checkpointWorld,checkpointCount:checkpointList().length,hazards:hazards.length,orbs:orbs.length,pads:pads.length,platforms:platforms.length,floorGaps:floorGaps.length,hazardStart,platformStart,floorGapStart,shipGraceUntil,shipAssistUntil,playerX,portalIndex,portals:LEVELS[selectedLevel].portals.map(p=>({...p})),speed:gameSpeed*modeSpeedFactor,trailSamples:trailCount,trailWorldSpan:trailCount>1?trail[0].x-trail[trailCount-1].x:0}),
       start:()=>{resetRun(false);},
       advance:(n)=>{for(let i=0;i<n;i++)update(STEP);},
       hold:(v)=>{actionHeld=!!v;},
       press:()=>inputDown(),
       release:()=>inputUp(),
       setWorld:(v)=>{world=v;},
-      setLevel:(i)=>{selectedLevel=clamp(i,0,6);buildLevel(selectedLevel);},
+      setPlayer:(y,vy=0,isGrounded=false)=>{playerY=clamp(Number(y)||0,CEILING-200,H+200);velocityY=Number(vy)||0;grounded=!!isGrounded;},
+      setLevel:(i)=>{selectedLevel=clamp(i,0,CUSTOM_LEVEL_INDEX);if(selectedLevel===CUSTOM_LEVEL_INDEX)applyCustomLevelMetadata();buildLevel(selectedLevel);},
       setMode:(m)=>{selectedMode=m;},
+      checkpoints:()=>checkpointList().map(cp=>({...cp})),
+      reloadSave:()=>{loadSave();syncCheckpointState();updateMenu();},
+      deleteCheckpoint:(i)=>deleteCheckpoint(i),
+      clearCheckpoints:()=>{checkpointList().length=0;syncCheckpointState();save();},
+      kill:()=>killPlayer(),
+      continuePractice:()=>resetRun(true),
+      customLevel:()=>JSON.parse(JSON.stringify(customLevelData)),
+      addCustomObject:(o)=>{const clean=sanitizeCustomLevel({...customLevelData,objects:[...customLevelData.objects,o]});const item=clean.objects[clean.objects.length-1];if(item)pushCreatorObject(item);},
+      openCreator:()=>openCreator(),
+      creatorCode:()=>makeCreatorCode(),
+      exportCustom:()=>JSON.parse(JSON.stringify(customLevelData)),
       waveAuto:(n)=>{for(let i=0;i<n&&gameState==='run'&&playerMode==='wave';i++){if(playerY>390)actionHeld=true;else if(playerY<350)actionHeld=false;update(STEP);}return {state:gameState,mode:playerMode,world,y:playerY};},
       shipAuto:(n)=>{for(let i=0;i<n&&gameState==='run'&&playerMode==='ship';i++){const predicted=playerY+velocityY*.16;if(predicted>365)actionHeld=true;else actionHeld=false;update(STEP);}return {state:gameState,mode:playerMode,world,y:playerY,vy:velocityY};},
       levels:()=>LEVELS.map(x=>({name:x.name,length:x.length,portals:x.portals.map(p=>({...p})),bpm:x.bpm,theme:x.theme,music:x.music})),
